@@ -21,3 +21,6 @@ debug/
 tani/
 altyazi-*.txt
 ayarlar.json
+
+# Local publish output
+out-next/

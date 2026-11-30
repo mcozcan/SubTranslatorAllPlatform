@@ -3,6 +3,38 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-12-01
+
+### Added
+- Main window with every setting in one place: languages and favourites, target window (follow the
+  foreground window or pick an open program), hotkeys, live preview (captured region or OCR view,
+  text read, translation, status), subtitle region, translation box look (font size, opacity,
+  background colour and opacity, position over / above the subtitle) and reading speed. Changes apply
+  immediately and are saved. Opens on the first start and from the tray icon.
+- Region picker: draw the subtitle area directly on a frozen image of the game window.
+- English and Turkish interface (follows Windows by default), dark, light and follow-Windows themes.
+- Updates from GitHub Releases: *Check for updates* in the window footer and the tray menu, and an
+  automatic background check at start-up at most once a day (`CheckForUpdates`, `LastUpdateCheck`;
+  silent on failure). A newer version is offered in a bar in the window and in the tray; nothing is
+  installed until *Update* is pressed. The update is downloaded, checked against GitHub's SHA-256
+  digest when present, and installed by a hidden helper that keeps `settings.json`, logs and
+  `debug`, backs up the previous version to `previous\`, rolls back if copying fails and restarts the
+  tool. A read-only program folder is reported with instructions.
+- Credit in the window footer and the tray menu: "Made by mcozcan.com" / "mcozcan.com tarafından
+  yapılmıştır" (opens https://mcozcan.com).
+- New settings: `OverlayOpacity`, `BoxColor`, `BoxOpacity`, `OverlayPosition`, `UiLanguage`,
+  `Theme`, `CheckForUpdates`, `LastUpdateCheck`.
+- Headless tests for the update logic (`dotnet test tests\GameSubtitleTranslator.Tests`).
+- `--render-screenshots <folder>` renders the README screenshots without showing any window.
+
+### Fixed
+- In *follow the foreground window* mode the live preview showed "No target window" while the
+  tool's own window was in front and no other window had been active since start-up (or that window
+  had been closed). The topmost other program window is used in that case, and small pop-up windows
+  are no longer remembered as the target.
+- The sample in the translation box card no longer wraps to two lines; it is scaled down to fit on
+  one line.
+
 ## [1.0.0] - 2026-12-01
 
 First public release.

@@ -4,11 +4,13 @@
 // It never touches the target program's memory or files; it only looks at the screen.
 
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 
@@ -26,6 +28,13 @@ public sealed class Settings
     // How often the region is captured, in milliseconds (minimum 100).
     public int IntervalMs { get; set; } = 250;
     public float FontSize { get; set; } = 24f;
+    // Opacity of the whole translation box (text and background), 0.2..1.
+    public double OverlayOpacity { get; set; } = 1.0;
+    // Background of the translation box: colour (#RRGGBB) and opacity (0..1).
+    public string BoxColor { get; set; } = "#000000";
+    public double BoxOpacity { get; set; } = 0.80;
+    // "Over" = on top of the original subtitle, "Above" = just above the subtitle region.
+    public string OverlayPosition { get; set; } = "Over";
     // Empty = use whatever window is in the foreground.
     // Otherwise the first visible window of a process whose name starts with this text.
     public string WindowProcess { get; set; } = "";
@@ -34,8 +43,19 @@ public sealed class Settings
     public string TargetLanguage { get; set; } = "tr";
     // Target languages that Ctrl+Alt+L cycles through.
     public string[] FavoriteTargets { get; set; } = ["tr", "en", "de"];
+    // Language of the settings window and tray menu: "" = follow Windows, "en" or "tr".
+    public string UiLanguage { get; set; } = "";
+    // Colour theme of the settings window: "Dark", "Light" or "System".
+    public string Theme { get; set; } = "Dark";
+    // The settings window is opened automatically once (first start).
+    public bool WelcomeShown { get; set; } = false;
     // Save a PNG of the captured region every 5 seconds into the "debug" folder (max 40 files).
     public bool SaveDebugImages { get; set; } = false;
+    // Look for a new version on GitHub at start-up (at most once a day). Updates are never installed
+    // without the user pressing "Update".
+    public bool CheckForUpdates { get; set; } = true;
+    // Time (UTC) of the last automatic update check.
+    public DateTime? LastUpdateCheck { get; set; }
 
     static readonly JsonSerializerOptions ReadOptions = new()
     {
@@ -51,6 +71,9 @@ public sealed class Settings
 
     // True when settings.json exists but could not be parsed: never overwrite the user's file then.
     bool readOnly;
+    [JsonIgnore] public bool IsReadOnly => readOnly;
+    // In-memory settings (screenshot rendering): never written to disk.
+    [JsonIgnore] public bool MemoryOnly { get; init; }
 
     public static string PathOf() => Path.Combine(AppContext.BaseDirectory, "settings.json");
 
@@ -59,7 +82,11 @@ public sealed class Settings
         try
         {
             if (File.Exists(PathOf()))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(PathOf()), ReadOptions) ?? new Settings();
+            {
+                var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(PathOf()), ReadOptions) ?? new Settings();
+                loaded.Normalize();
+                return loaded;
+            }
         }
         catch (Exception e)
         {
@@ -71,8 +98,55 @@ public sealed class Settings
         return s;
     }
 
+    // Keeps hand-edited values in a range the program can work with.
+    public void Normalize()
+    {
+        static double Clamp(double v, double lo, double hi) => double.IsNaN(v) ? lo : Math.Clamp(v, lo, hi);
+        RegionLeft = Clamp(RegionLeft, 0, 0.99);
+        RegionTop = Clamp(RegionTop, 0, 0.99);
+        RegionWidth = Clamp(RegionWidth, 0.01, 1 - RegionLeft);
+        RegionHeight = Clamp(RegionHeight, 0.01, 1 - RegionTop);
+        TextBrightness = Math.Clamp(TextBrightness, 0, 255);
+        IntervalMs = Math.Max(100, IntervalMs);
+        FontSize = float.IsNaN(FontSize) ? 24f : Math.Clamp(FontSize, 6f, 96f);
+        OverlayOpacity = Clamp(OverlayOpacity, 0.2, 1);
+        BoxOpacity = Clamp(BoxOpacity, 0, 1);
+        BoxColor ??= "#000000";
+        OverlayPosition = string.Equals(OverlayPosition, "Above", StringComparison.OrdinalIgnoreCase) ? "Above" : "Over";
+        WindowProcess ??= "";
+        SourceLanguage = string.IsNullOrWhiteSpace(SourceLanguage) ? "auto" : SourceLanguage;
+        TargetLanguage = string.IsNullOrWhiteSpace(TargetLanguage) ? "tr" : TargetLanguage;
+        FavoriteTargets ??= [];
+        UiLanguage ??= "";
+        Theme ??= "Dark";
+    }
+
+    // Puts the tuning values (brightness, interval, overlay look) back to their defaults.
+    public void ResetTuning()
+    {
+        var d = new Settings();
+        TextBrightness = d.TextBrightness;
+        IntervalMs = d.IntervalMs;
+        FontSize = d.FontSize;
+        OverlayOpacity = d.OverlayOpacity;
+        BoxColor = d.BoxColor;
+        BoxOpacity = d.BoxOpacity;
+        OverlayPosition = d.OverlayPosition;
+    }
+
+    public Color BoxColorValue()
+    {
+        try
+        {
+            var c = ColorTranslator.FromHtml(BoxColor.Trim());
+            return Color.FromArgb(255, c);
+        }
+        catch { return Color.Black; }
+    }
+
     public void Save()
     {
+        if (MemoryOnly) return;
         if (readOnly) { Log.Write("settings.json has an error; change not saved"); return; }
         try { File.WriteAllText(PathOf(), JsonSerializer.Serialize(this, WriteOptions)); }
         catch (Exception e) { Log.Write($"could not save settings.json: {e.Message}"); }
@@ -99,6 +173,14 @@ static class Languages
     public static string Short(string code) => IsAuto(code) ? "Auto" : code.ToUpperInvariant();
 
     public static string Pair(string source, string target) => $"{Short(source)} → {Short(target)}";
+
+    // Native name of a known code, or the code itself.
+    public static string NameOf(string code)
+    {
+        foreach (var (c, n) in Common)
+            if (c.Equals(code, StringComparison.OrdinalIgnoreCase)) return n;
+        return code;
+    }
 }
 
 static class Native
@@ -110,21 +192,127 @@ static class Native
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT r);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+    [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int index);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hwnd, string? app, string? idList);
+    [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+    [DllImport("user32.dll")]
+    public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize,
+        IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int CX, CY; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct BLENDFUNCTION { public byte Op, Flags, Alpha, Format; }
     public const uint MOD_ALT = 1, MOD_CONTROL = 2;
+    public const uint GW_OWNER = 4;
+    public const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80;
+    public const int DWMWA_CLOAKED = 14;
+
+    public static void EnableDarkTitleBar(IntPtr hwnd, bool dark, Color? caption = null)
+    {
+        try
+        {
+            int v = dark ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, 20, ref v, 4); // DWMWA_USE_IMMERSIVE_DARK_MODE
+            if (caption is Color c)
+            {
+                int bgr = c.R | (c.G << 8) | (c.B << 16);
+                DwmSetWindowAttribute(hwnd, 35, ref bgr, 4); // DWMWA_CAPTION_COLOR (Windows 11)
+            }
+        }
+        catch { }
+    }
+
+    public static void RoundCorners(IntPtr hwnd, bool small, Color? border = null)
+    {
+        try
+        {
+            int pref = small ? 3 : 2;
+            DwmSetWindowAttribute(hwnd, 33, ref pref, 4); // DWMWA_WINDOW_CORNER_PREFERENCE
+            if (border is Color c)
+            {
+                int bgr = c.R | (c.G << 8) | (c.B << 16);
+                DwmSetWindowAttribute(hwnd, 34, ref bgr, 4); // DWMWA_BORDER_COLOR
+            }
+        }
+        catch { }
+    }
+
+    public static Rectangle ClientRectOnScreen(IntPtr h)
+    {
+        if (h == IntPtr.Zero || !IsWindowVisible(h) || IsIconic(h)) return Rectangle.Empty;
+        if (!GetClientRect(h, out var r)) return Rectangle.Empty;
+        var pt = new POINT();
+        ClientToScreen(h, ref pt);
+        if (r.Right - r.Left < 320 || r.Bottom - r.Top < 200) return Rectangle.Empty;
+        return new Rectangle(pt.X, pt.Y, r.Right - r.Left, r.Bottom - r.Top);
+    }
+
+    public static string ProcessNameOf(IntPtr h)
+    {
+        try
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch { return ""; }
+    }
+
+    // Visible, titled top-level windows of other programs (what a user would call "open windows").
+    public static List<(IntPtr Handle, string Title, string Process)> OpenWindows()
+    {
+        var list = new List<(IntPtr, string, string)>();
+        EnumWindows((h, _) =>
+        {
+            try
+            {
+                if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return true;
+                if ((GetWindowLong(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return true;
+                if (DwmGetWindowAttribute(h, DWMWA_CLOAKED, out int cloaked, 4) == 0 && cloaked != 0) return true;
+                int len = GetWindowTextLength(h);
+                if (len == 0) return true;
+                var sb = new StringBuilder(len + 1);
+                GetWindowText(h, sb, sb.Capacity);
+                GetWindowThreadProcessId(h, out var pid);
+                if (pid == Environment.ProcessId) return true;
+                var name = ProcessNameOf(h);
+                if (name.Length == 0 || name.Equals("explorer", StringComparison.OrdinalIgnoreCase) && sb.ToString() == "Program Manager") return true;
+                list.Add((h, sb.ToString(), name));
+            }
+            catch { }
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
 }
 
 static class Log
 {
     public static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "translator-log.txt");
     static readonly object Gate = new();
+    // Set while rendering screenshots so no log file is written.
+    public static bool Disabled;
     public static void Write(string line)
     {
+        if (Disabled) return;
         lock (Gate)
         {
             try
@@ -238,13 +426,16 @@ sealed class Translator
 sealed class SubtitleReader
 {
     readonly OcrEngine? engine;
-    readonly int brightness;
+    readonly Settings settings;
     public int LastBrightPixels { get; private set; }
     public string? LanguageTag => engine?.RecognizerLanguage.LanguageTag;
+    // When true, ReadAsync keeps the black-and-white image it passed to OCR in LastMask.
+    public bool KeepMask { get; set; }
+    public Bitmap? LastMask { get; private set; }
 
     public SubtitleReader(Settings settings)
     {
-        brightness = settings.TextBrightness;
+        this.settings = settings;
         engine = PickEngine(settings.SourceLanguage);
     }
 
@@ -261,6 +452,14 @@ sealed class SubtitleReader
         return OcrEngine.TryCreateFromUserProfileLanguages();
     }
 
+    // Hands over the last mask image (the caller disposes it).
+    public Bitmap? TakeMask()
+    {
+        var m = LastMask;
+        LastMask = null;
+        return m;
+    }
+
     public async Task<string> ReadAsync(Bitmap shot)
     {
         if (engine == null) return "";
@@ -270,7 +469,7 @@ sealed class SubtitleReader
         var src = new byte[data.Stride * h];
         Marshal.Copy(data.Scan0, src, 0, src.Length);
         shot.UnlockBits(data);
-        int limit = brightness, bright = 0;
+        int limit = settings.TextBrightness, bright = 0;
         var dst = new byte[w * h * 4];
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
@@ -283,6 +482,15 @@ sealed class SubtitleReader
                 dst[d] = v; dst[d + 1] = v; dst[d + 2] = v; dst[d + 3] = 255;
             }
         LastBrightPixels = bright;
+        if (KeepMask)
+        {
+            LastMask?.Dispose();
+            var mask = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            var md = mask.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            for (int y = 0; y < h; y++) Marshal.Copy(dst, y * w * 4, md.Scan0 + y * md.Stride, w * 4);
+            mask.UnlockBits(md);
+            LastMask = mask;
+        }
         // Almost no bright pixels: no subtitle, skip OCR.
         if (bright < w * h / 2000) return "";
         // Most of the area is bright (sky, white wall, menu): not a subtitle.
@@ -302,6 +510,76 @@ sealed class SubtitleReader
     }
 }
 
+// Draws the translation box (rounded background + outlined text) into a bitmap with per-pixel alpha.
+// Used by the overlay itself and by the sample in the settings window.
+static class OverlayRenderer
+{
+    static FontFamily? family;
+    static FontFamily Family()
+    {
+        if (family != null) return family;
+        try { family = new FontFamily("Segoe UI Semibold"); }
+        catch { family = new FontFamily("Segoe UI"); }
+        return family;
+    }
+
+    public static Bitmap Render(Settings s, string text, int maxWidth, float dpi)
+    {
+        float scale = dpi / 96f;
+        float em = s.FontSize * dpi / 72f;
+        float padX = Math.Max(14 * scale, em * 0.6f), padY = Math.Max(8 * scale, em * 0.38f);
+        float textMax = Math.Max(40, maxWidth - 2 * padX);
+        using var fmt = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center };
+        fmt.FormatFlags &= ~StringFormatFlags.NoWrap;
+        using var path = new GraphicsPath();
+        path.AddString(text, Family(), (int)FontStyle.Regular, em, new RectangleF(0, 0, textMax, 100000), fmt);
+        var b = path.GetBounds();
+        if (b.Width <= 0 || b.Height <= 0) b = new RectangleF(0, 0, 1, em);
+        int w = (int)Math.Ceiling(b.Width + 2 * padX), h = (int)Math.Ceiling(b.Height + 2 * padY);
+        var bmp = new Bitmap(Math.Max(1, w), Math.Max(1, h), PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Color.Transparent);
+        var box = s.BoxColorValue();
+        int boxAlpha = (int)Math.Round(Math.Clamp(s.BoxOpacity, 0, 1) * 255);
+        if (boxAlpha > 0)
+        {
+            float radius = Math.Min(10 * scale, h / 2f);
+            using var bg = RoundRect(new RectangleF(0, 0, w, h), radius);
+            using var brush = new SolidBrush(Color.FromArgb(boxAlpha, box));
+            g.FillPath(brush, bg);
+        }
+        using (var m = new Matrix())
+        {
+            m.Translate(padX - b.X, padY - b.Y);
+            path.Transform(m);
+        }
+        // A dark outline keeps the text readable even when the background is transparent.
+        using (var pen = new Pen(Color.FromArgb(boxAlpha > 200 ? 120 : 220, 0, 0, 0), Math.Max(2f, em / 8f)) { LineJoin = LineJoin.Round })
+            g.DrawPath(pen, path);
+        g.FillPath(Brushes.White, path);
+        return bmp;
+    }
+
+    public static GraphicsPath RoundRect(RectangleF r, float radius)
+    {
+        var p = new GraphicsPath();
+        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+        if (d < 1) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+}
+
+enum PreviewState { Off, Paused, NoTarget, NoOcr, NoText, Reading, Text }
+
+// What the overlay saw on its last tick; sent to the settings window for the live preview.
+sealed record PreviewFrame(PreviewState State, Bitmap? Image, string Ocr, string Translation, string Target);
+
 sealed class Overlay : Form
 {
     readonly Settings settings;
@@ -311,18 +589,35 @@ sealed class Overlay : Form
     public string LanguagePair => Languages.Pair(settings.SourceLanguage, settings.TargetLanguage);
     public string SourceLanguage => settings.SourceLanguage;
     public string TargetLanguage => settings.TargetLanguage;
+    public Settings Settings => settings;
     readonly System.Windows.Forms.Timer timer = new();
-    readonly Label label = new();
+    string boxText = "";
     bool enabled = true, showRegion, busy, seenTarget;
-    IntPtr loggedWindow;
+    IntPtr loggedWindow, lastExternal;
     DateTime lastTarget = DateTime.MinValue;
     public static bool ExitWithTarget;
-    DateTime lastProbe = DateTime.MinValue;
+    DateTime lastProbe = DateTime.MinValue, lastScan = DateTime.MinValue;
     string lastRaw = "", stableCandidate = "", shownSource = "";
     int stableCount;
     DateTime lastSeen = DateTime.MinValue;
-    Rectangle targetRect;
+    Rectangle targetRect, lastRegion;
+    IntPtr targetName;
+    string targetNameText = "";
     static readonly string[] ShellClasses = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "NotifyIconOverflowWindow"];
+
+    // Raised when the on/off state, the frame or the languages change (hotkeys, tray, window).
+    public event Action? StateChanged;
+    // Raised after every capture while PreviewWanted is true (the settings window is visible).
+    public event Action<PreviewFrame>? Preview;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool PreviewWanted { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool PreviewMask { get; set; }
+    // While true (region picker open) nothing is captured or shown.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Paused { get; set; }
+    public bool IsOn => enabled;
+    public bool FrameShown => showRegion;
 
     public Overlay(Settings settings)
     {
@@ -334,13 +629,6 @@ sealed class Overlay : Form
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.Black;
-        Opacity = 0.82;
-        label.Dock = DockStyle.Fill;
-        label.ForeColor = Color.White;
-        label.BackColor = Color.Black;
-        label.TextAlign = ContentAlignment.MiddleCenter;
-        label.Font = new Font("Segoe UI Semibold", settings.FontSize, FontStyle.Bold);
-        Controls.Add(label);
         timer.Interval = Math.Max(100, settings.IntervalMs);
         timer.Tick += async (_, _) => await TickAsync();
         Load += (_, _) =>
@@ -353,7 +641,8 @@ sealed class Overlay : Form
             if (failed.Count > 0)
             {
                 Log.Write($"could not register {string.Join(", ", failed)} (already used by another program?)");
-                Tray.Notify($"{string.Join(", ", failed)} could not be registered; use the tray menu instead.");
+                Tray.Notify(L.S($"{string.Join(", ", failed)} could not be registered; use the tray menu instead.",
+                                $"{string.Join(", ", failed)} kaydedilemedi; bunun yerine tepsi menüsünü kullanın."));
             }
             Hide();
             timer.Start();
@@ -365,7 +654,7 @@ sealed class Overlay : Form
 
     // Applies a new language pair immediately: clears the cache, re-translates the subtitle
     // that is currently on screen and saves the choice to settings.json.
-    public void SetLanguages(string source, string target)
+    public void SetLanguages(string source, string target, bool notify = true)
     {
         source = Languages.IsAuto(source) ? "auto" : source.Trim();
         target = target.Trim();
@@ -375,27 +664,29 @@ sealed class Overlay : Form
         settings.Save();
         if (sourceChanged)
         {
-            reader = new SubtitleReader(settings);
+            bool keep = reader.KeepMask;
+            reader = new SubtitleReader(settings) { KeepMask = keep };
             stableCandidate = ""; stableCount = 0;
         }
         translator.SetLanguages(source, target);
         languageGeneration++;
         // Forget what is shown so the next stable read is translated again in the new language.
         shownSource = "";
-        label.Text = "";
+        boxText = "";
         Hide();
         Log.Write($"language changed: {LanguagePair}; OCR language: {reader.LanguageTag ?? "NONE"}");
         Tray.UpdateText(LanguagePair);
-        Tray.Notify($"Translating {LanguagePair}");
+        if (notify) Tray.Notify(L.S($"Translating {LanguagePair}", $"Çeviri: {LanguagePair}"));
+        StateChanged?.Invoke();
     }
 
-    public void SetTarget(string target) => SetLanguages(settings.SourceLanguage, target);
-    public void SetSource(string source) => SetLanguages(source, settings.TargetLanguage);
+    public void SetTarget(string target, bool notify = true) => SetLanguages(settings.SourceLanguage, target, notify);
+    public void SetSource(string source, bool notify = true) => SetLanguages(source, settings.TargetLanguage, notify);
 
     public void CycleFavorite()
     {
         var favs = (settings.FavoriteTargets ?? []).Where(Languages.IsValidCode).ToArray();
-        if (favs.Length == 0) { Tray.Notify("No FavoriteTargets in settings.json"); return; }
+        if (favs.Length == 0) { Tray.Notify(L.S("No favourite languages yet (add them in the window).", "Henüz favori dil yok (pencereden ekleyin).")); return; }
         int i = Array.FindIndex(favs, f => f.Equals(settings.TargetLanguage, StringComparison.OrdinalIgnoreCase));
         SetTarget(favs[(i + 1) % favs.Length]);
     }
@@ -424,29 +715,49 @@ sealed class Overlay : Form
         base.WndProc(ref m);
     }
 
-    public void ToggleEnabled()
+    public void ToggleEnabled() => SetEnabled(!enabled, notify: true);
+
+    public void SetEnabled(bool on, bool notify)
     {
-        enabled = !enabled;
+        if (enabled == on) return;
+        enabled = on;
         if (!enabled) { Hide(); RegionFrame.HideFrame(); }
-        Tray.Notify(enabled ? $"Subtitle translation ON ({LanguagePair})" : $"Subtitle translation OFF ({LanguagePair})");
+        if (notify)
+            Tray.Notify(enabled ? L.S($"Subtitle translation ON ({LanguagePair})", $"Altyazı çevirisi AÇIK ({LanguagePair})")
+                                : L.S($"Subtitle translation OFF ({LanguagePair})", $"Altyazı çevirisi KAPALI ({LanguagePair})"));
+        StateChanged?.Invoke();
     }
 
-    public void ToggleRegion()
+    public void ToggleRegion() => SetRegionFrame(!showRegion, notify: true);
+
+    public void SetRegionFrame(bool on, bool notify)
     {
-        showRegion = !showRegion;
+        showRegion = on;
         if (!showRegion) RegionFrame.HideFrame();
-        Tray.Notify(showRegion ? "Showing the capture region (red frame)" : "Capture region hidden");
+        if (notify)
+            Tray.Notify(showRegion ? L.S("Showing the capture region (red frame)", "Okunan alan gösteriliyor (kırmızı çerçeve)")
+                                   : L.S("Capture region hidden", "Okunan alan gizlendi"));
+        StateChanged?.Invoke();
     }
 
-    static Rectangle ClientRect(IntPtr h)
+    // Applies changed tuning values (interval, overlay look, region) right away.
+    public void ApplyTuning()
     {
-        if (h == IntPtr.Zero || !Native.IsWindowVisible(h) || Native.IsIconic(h)) return Rectangle.Empty;
-        if (!Native.GetClientRect(h, out var r)) return Rectangle.Empty;
-        var pt = new Native.POINT();
-        Native.ClientToScreen(h, ref pt);
-        if (r.Right - r.Left < 320 || r.Bottom - r.Top < 200) return Rectangle.Empty;
-        return new Rectangle(pt.X, pt.Y, r.Right - r.Left, r.Bottom - r.Top);
+        timer.Interval = Math.Max(100, settings.IntervalMs);
+        if (Visible && boxText.Length > 0 && !lastRegion.IsEmpty)
+            ShowOver(SubRegion(targetRect.IsEmpty ? lastRegion : targetRect));
+        if (showRegion && !targetRect.IsEmpty && RegionFrame.Visible) RegionFrame.ShowAt(SubRegion(targetRect));
     }
+
+    // Hides the translation box and the frame (for example while the region picker is open).
+    public void HideAll()
+    {
+        Hide();
+        RegionFrame.HideFrame();
+    }
+
+    // The window the translator currently works on (used by the region picker).
+    public (IntPtr Handle, Rectangle Client) CurrentTarget() => FindTarget();
 
     (IntPtr, Rectangle) FindTarget()
     {
@@ -455,11 +766,27 @@ sealed class Overlay : Form
             var h = Native.GetForegroundWindow();
             if (h == IntPtr.Zero) return (IntPtr.Zero, Rectangle.Empty);
             Native.GetWindowThreadProcessId(h, out var pid);
-            if (pid == Environment.ProcessId) return (IntPtr.Zero, Rectangle.Empty);
-            var cls = new StringBuilder(256);
-            Native.GetClassName(h, cls, cls.Capacity);
-            if (ShellClasses.Contains(cls.ToString())) return (IntPtr.Zero, Rectangle.Empty);
-            return (h, ClientRect(h));
+            if (pid == Environment.ProcessId)
+            {
+                // Our own window (settings window, one of its menus or dialogs) is in front: keep
+                // working on the program window that was active before it. If there is none (the
+                // settings window opened at start-up, or that window was closed), use the topmost
+                // program window below ours, so the live preview has something to show.
+                if (lastExternal != IntPtr.Zero && Native.IsWindow(lastExternal) && Native.IsWindowVisible(lastExternal))
+                    return (lastExternal, Native.ClientRectOnScreen(lastExternal));
+                if ((DateTime.Now - lastScan).TotalSeconds >= 2)
+                {
+                    lastScan = DateTime.Now;
+                    var below = TopmostOtherWindow();
+                    if (below != IntPtr.Zero) { lastExternal = below; return (below, Native.ClientRectOnScreen(below)); }
+                }
+                return (IntPtr.Zero, Rectangle.Empty);
+            }
+            if (IsShellWindow(h)) return (IntPtr.Zero, Rectangle.Empty);
+            var rect = Native.ClientRectOnScreen(h);
+            // Only remember windows that can actually be read (not small pop-ups).
+            if (!rect.IsEmpty) lastExternal = h;
+            return (h, rect);
         }
         foreach (var p in Process.GetProcesses())
         {
@@ -467,7 +794,7 @@ sealed class Overlay : Form
             {
                 if (!p.ProcessName.StartsWith(settings.WindowProcess, StringComparison.OrdinalIgnoreCase)) continue;
                 var h = p.MainWindowHandle;
-                var rect = ClientRect(h);
+                var rect = Native.ClientRectOnScreen(h);
                 if (!rect.IsEmpty) return (h, rect);
             }
             catch { }
@@ -476,11 +803,40 @@ sealed class Overlay : Form
         return (IntPtr.Zero, Rectangle.Empty);
     }
 
+    static bool IsShellWindow(IntPtr h)
+    {
+        var cls = new StringBuilder(256);
+        Native.GetClassName(h, cls, cls.Capacity);
+        return ShellClasses.Contains(cls.ToString());
+    }
+
+    // Top-level windows are enumerated from the top of the Z-order down: the first readable window
+    // of another program is the one that was most recently in front.
+    static IntPtr TopmostOtherWindow()
+    {
+        foreach (var (h, _, _) in Native.OpenWindows())
+            if (!IsShellWindow(h) && !Native.ClientRectOnScreen(h).IsEmpty) return h;
+        return IntPtr.Zero;
+    }
+
     Rectangle SubRegion(Rectangle g) => new(
         g.X + (int)(g.Width * settings.RegionLeft),
         g.Y + (int)(g.Height * settings.RegionTop),
         Math.Max(1, (int)(g.Width * settings.RegionWidth)),
         Math.Max(1, (int)(g.Height * settings.RegionHeight)));
+
+    string NameOfTarget(IntPtr h)
+    {
+        if (h != targetName) { targetName = h; targetNameText = Native.ProcessNameOf(h); }
+        return targetNameText;
+    }
+
+    void Emit(PreviewState state, Bitmap? image = null, string ocr = "")
+    {
+        if (!PreviewWanted || Preview == null) { image?.Dispose(); return; }
+        var target = targetRect.IsEmpty ? "" : $"{targetNameText} · {targetRect.Width}×{targetRect.Height}";
+        Preview.Invoke(new PreviewFrame(state, image, ocr, boxText, target));
+    }
 
     async Task TickAsync()
     {
@@ -488,9 +844,10 @@ sealed class Overlay : Form
         busy = true;
         try
         {
+            if (Paused) { Emit(PreviewState.Paused); return; }
             var (window, rect) = FindTarget();
             targetRect = rect;
-            if (!targetRect.IsEmpty) { seenTarget = true; lastTarget = DateTime.Now; }
+            if (!targetRect.IsEmpty) { seenTarget = true; lastTarget = DateTime.Now; NameOfTarget(window); }
             else if (ExitWithTarget && seenTarget && (DateTime.Now - lastTarget).TotalSeconds > 20)
             {
                 Log.Write("target window closed; exiting");
@@ -502,6 +859,7 @@ sealed class Overlay : Form
             {
                 if (Visible) Hide();
                 RegionFrame.HideFrame();
+                Emit(!enabled ? PreviewState.Off : reader.LanguageTag == null ? PreviewState.NoOcr : PreviewState.NoTarget);
                 return;
             }
             var region = SubRegion(targetRect);
@@ -510,13 +868,16 @@ sealed class Overlay : Form
             using var shot = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(shot))
                 g.CopyFromScreen(region.Location, Point.Empty, region.Size);
+            reader.KeepMask = PreviewWanted && PreviewMask;
             var text = await reader.ReadAsync(shot);
             if (settings.SaveDebugImages) SaveProbe(shot, region, text);
+            Bitmap? PreviewImage() => !PreviewWanted ? null : reader.KeepMask ? reader.TakeMask() : new Bitmap(shot);
 
             if (text.Length < 3)
             {
                 if (Visible && (DateTime.Now - lastSeen).TotalMilliseconds > 700) Hide();
                 stableCandidate = ""; stableCount = 0;
+                Emit(PreviewState.NoText, PreviewImage());
                 return;
             }
             lastSeen = DateTime.Now;
@@ -524,19 +885,26 @@ sealed class Overlay : Form
             if (Similar(text, stableCandidate)) stableCount++; else { stableCandidate = text; stableCount = 1; }
             if (stableCount < 2 || Similar(text, shownSource))
             {
-                if (!Visible && label.Text.Length > 0 && Similar(text, shownSource)) ShowOver(region);
+                if (!Visible && boxText.Length > 0 && Similar(text, shownSource)) ShowOver(region);
+                Emit(Similar(text, shownSource) ? PreviewState.Text : PreviewState.Reading, PreviewImage(), text);
                 return;
             }
 
             if (text != lastRaw) Log.Write($"OCR: {text}");
             lastRaw = text;
             int generation = languageGeneration;
+            var image = PreviewImage();
             var translated = await translator.TranslateAsync(text);
-            if (string.IsNullOrWhiteSpace(translated) || generation != languageGeneration) return;
+            if (string.IsNullOrWhiteSpace(translated) || generation != languageGeneration)
+            {
+                Emit(PreviewState.Reading, image, text);
+                return;
+            }
             Log.Write($"-> : {translated}");
             shownSource = text;
-            label.Text = translated;
+            boxText = translated;
             ShowOver(region);
+            Emit(PreviewState.Text, image, text);
         }
         catch (Exception e)
         {
@@ -565,14 +933,43 @@ sealed class Overlay : Form
 
     void ShowOver(Rectangle region)
     {
-        // The translation sits right on top of the original subtitle, sized to the text.
-        var size = TextRenderer.MeasureText(label.Text, label.Font, new Size(region.Width, int.MaxValue), TextFormatFlags.WordBreak);
-        int w = Math.Min(region.Width, size.Width + 40), h = size.Height + 20;
+        lastRegion = region;
+        if (boxText.Length == 0) return;
+        using var bmp = OverlayRenderer.Render(settings, boxText, region.Width, DeviceDpi);
+        int w = bmp.Width, h = bmp.Height;
         int x = region.X + (region.Width - w) / 2;
-        int y = Math.Min(region.Bottom - h, region.Y + region.Height / 2 - h / 2);
-        SetBounds(x, Math.Max(targetRect.Y, y), w, h);
+        int y = settings.OverlayPosition == "Above"
+            // Just above the subtitle area, so the original stays visible.
+            ? region.Y - h - (int)(6 * DeviceDpi / 96f)
+            // Right on top of the original subtitle.
+            : Math.Min(region.Bottom - h, region.Y + region.Height / 2 - h / 2);
+        y = Math.Max(targetRect.IsEmpty ? y : targetRect.Y, y);
+        SetBounds(x, y, w, h);
+        Push(bmp, x, y);
         if (!Visible) Show();
         TopMost = true;
+    }
+
+    // Shows a bitmap with per-pixel alpha (UpdateLayeredWindow); the box opacity setting is the constant alpha.
+    void Push(Bitmap bmp, int x, int y)
+    {
+        IntPtr screen = Native.GetDC(IntPtr.Zero), mem = Native.CreateCompatibleDC(screen), hbmp = IntPtr.Zero, old = IntPtr.Zero;
+        try
+        {
+            hbmp = bmp.GetHbitmap(Color.FromArgb(0));
+            old = Native.SelectObject(mem, hbmp);
+            var size = new Native.SIZE { CX = bmp.Width, CY = bmp.Height };
+            var src = new Native.POINT();
+            var dst = new Native.POINT { X = x, Y = y };
+            var blend = new Native.BLENDFUNCTION { Op = 0, Flags = 0, Alpha = (byte)Math.Round(Math.Clamp(settings.OverlayOpacity, 0.2, 1) * 255), Format = 1 };
+            Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, 2 /* ULW_ALPHA */);
+        }
+        finally
+        {
+            Native.ReleaseDC(IntPtr.Zero, screen);
+            if (hbmp != IntPtr.Zero) { Native.SelectObject(mem, old); Native.DeleteObject(hbmp); }
+            Native.DeleteDC(mem);
+        }
     }
 
     static bool Similar(string a, string b)
@@ -618,6 +1015,7 @@ sealed class PassiveForm : Form
 static class RegionFrame
 {
     static Form? frame;
+    public static bool Visible => frame is { Visible: true };
     public static void ShowAt(Rectangle r)
     {
         if (frame == null)
@@ -641,13 +1039,18 @@ static class RegionFrame
 static class Tray
 {
     public const string AppName = "Game Subtitle Translator";
+    public const string AuthorUrl = "https://mcozcan.com";
     public static NotifyIcon? Icon;
-    public static void Notify(string text)
+    public enum NoticeKind { Info, Update }
+    // What the last balloon was about (clicking an update balloon opens the window).
+    public static NoticeKind LastNotice { get; private set; }
+    public static void Notify(string text, NoticeKind kind = NoticeKind.Info)
     {
         if (Icon == null) return;
+        LastNotice = kind;
         Icon.BalloonTipTitle = AppName;
         Icon.BalloonTipText = text;
-        Icon.ShowBalloonTip(1500);
+        Icon.ShowBalloonTip(kind == NoticeKind.Update ? 8000 : 1500);
     }
     public static void UpdateText(string pair)
     {
@@ -655,117 +1058,13 @@ static class Tray
     }
 }
 
-// Small dialog for entering any Google Translate language code.
-static class CodePrompt
+static class SelfTest
 {
-    public static string? Ask(string title, string current)
-    {
-        using var form = new Form
-        {
-            Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
-            MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = true, TopMost = true,
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12),
-        };
-        var layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
-        var info = new Label
-        {
-            AutoSize = true, MaximumSize = new Size(360, 0),
-            Text = "Google Translate language code, for example: de, fr, pt, sv, fi, th, he, fa, zh-TW.",
-        };
-        var box = new TextBox { Text = current, Width = 200 };
-        var error = new Label { AutoSize = true, ForeColor = Color.Firebrick };
-        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true };
-        var ok = new Button { Text = "OK" };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-        ok.Click += (_, _) =>
-        {
-            if (Languages.IsValidCode(box.Text.Trim())) { form.DialogResult = DialogResult.OK; form.Close(); }
-            else error.Text = "That does not look like a language code.";
-        };
-        buttons.Controls.AddRange([ok, cancel]);
-        layout.Controls.AddRange([info, box, error, buttons]);
-        form.Controls.Add(layout);
-        form.AcceptButton = ok;
-        form.CancelButton = cancel;
-        return form.ShowDialog() == DialogResult.OK ? box.Text.Trim() : null;
-    }
-}
-
-static class Program
-{
-    [STAThread]
-    static int Main(string[] args)
-    {
-        if (args.Contains("--test", StringComparer.OrdinalIgnoreCase))
-        {
-            // Runs on the thread pool: no WinForms SynchronizationContext, so blocking on
-            // the async OCR / HTTP calls cannot deadlock.
-            return Task.Run(() => SelfTest(args)).GetAwaiter().GetResult();
-        }
-
-        var settings = Settings.Load();
-
-        // --game <exe> (alias: --oyun): start the program first, exit when its window is gone.
-        int at = Array.FindIndex(args, a => a.Equals("--game", StringComparison.OrdinalIgnoreCase) || a.Equals("--oyun", StringComparison.OrdinalIgnoreCase));
-        string? game = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
-        if (game != null)
-        {
-            if (!File.Exists(game))
-            {
-                Log.Write($"--game: file not found: {game}");
-            }
-            else
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(game)
-                    {
-                        WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(game))!,
-                        UseShellExecute = true,
-                    });
-                    Log.Write($"started: {Path.GetFileName(game)}");
-                    // Watching "the foreground window" cannot tell when the program closed,
-                    // so follow the launched executable's process name unless one is configured.
-                    if (string.IsNullOrWhiteSpace(settings.WindowProcess))
-                        settings.WindowProcess = Path.GetFileNameWithoutExtension(game);
-                    Overlay.ExitWithTarget = true;
-                }
-                catch (Exception e) { Log.Write($"could not start {Path.GetFileName(game)}: {e.Message}"); }
-            }
-        }
-
-        using var single = new Mutex(true, "GameSubtitleTranslator-single-instance", out bool first);
-        if (!first) return 0;
-        ApplicationConfiguration.Initialize();
-        if (OcrEngine.AvailableRecognizerLanguages.Count == 0)
-        {
-            MessageBox.Show(
-                "No Windows OCR (text recognition) language is installed.\n\n" +
-                "Open Settings > Time & language > Language & region, add the language of the subtitles " +
-                "(for example English) and make sure its optional features are installed, then start this tool again.",
-                Tray.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return 1;
-        }
-        RunOverlay(settings);
-        return 0;
-    }
-
     // Offline-ish self test (needs internet for translation): draws outlined white subtitles on a
-    // noisy colored background, runs them through OCR and translation and writes selftest-result.txt.
-    // Exit code 0 = every sample was read and translated.
-    // "--source xx" / "--target yy" override the languages for this run only (settings are not changed).
-    static int SelfTest(string[] args)
+    // noisy colored background, runs them through OCR and translation.
+    public static (string Report, bool Ok) Run(Settings settings)
     {
-        var outPath = Path.Combine(AppContext.BaseDirectory, "selftest-result.txt");
         var sb = new StringBuilder();
-        var settings = Settings.Load();
-        string? Arg(string name)
-        {
-            int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
-            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
-        }
-        settings.SourceLanguage = Arg("--source") ?? settings.SourceLanguage;
-        settings.TargetLanguage = Arg("--target") ?? settings.TargetLanguage;
         var reader = new SubtitleReader(settings);
         var translator = new Translator(settings.SourceLanguage, settings.TargetLanguage);
         sb.AppendLine($"OCR language : {reader.LanguageTag ?? "NONE (install a Windows OCR language)"}");
@@ -808,30 +1107,246 @@ static class Program
             sb.AppendLine();
         }
         sb.AppendLine($"RESULT: {ok}/{samples.Length} samples read and translated");
-        File.WriteAllText(outPath, sb.ToString(), new UTF8Encoding(true));
-        return ok == samples.Length ? 0 : 1;
+        return (sb.ToString(), ok == samples.Length);
+    }
+}
+
+static class Program
+{
+    public static Overlay? OverlayInstance;
+    static MainWindow? window;
+    static Settings? appSettings;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Contains("--test", StringComparer.OrdinalIgnoreCase))
+        {
+            // Runs on the thread pool: no WinForms SynchronizationContext, so blocking on
+            // the async OCR / HTTP calls cannot deadlock.
+            return Task.Run(() => RunSelfTest(args)).GetAwaiter().GetResult();
+        }
+
+        // --render-screenshots <folder>: draws the windows into PNG files without showing anything
+        // (no window, no tray icon, no settings file, no log, no network) and exits.
+        int shotsAt = Array.FindIndex(args, a => a.Equals("--render-screenshots", StringComparison.OrdinalIgnoreCase));
+        if (shotsAt >= 0)
+        {
+            if (shotsAt + 1 >= args.Length) return 2;
+            ApplicationConfiguration.Initialize();
+            return Screenshots.Render(args[shotsAt + 1]);
+        }
+
+        var settings = Settings.Load();
+
+        // --game <exe> (alias: --oyun): start the program first, exit when its window is gone.
+        int at = Array.FindIndex(args, a => a.Equals("--game", StringComparison.OrdinalIgnoreCase) || a.Equals("--oyun", StringComparison.OrdinalIgnoreCase));
+        string? game = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        if (game != null)
+        {
+            if (!File.Exists(game))
+            {
+                Log.Write($"--game: file not found: {game}");
+            }
+            else
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(game)
+                    {
+                        WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(game))!,
+                        UseShellExecute = true,
+                    });
+                    Log.Write($"started: {Path.GetFileName(game)}");
+                    // Watching "the foreground window" cannot tell when the program closed,
+                    // so follow the launched executable's process name unless one is configured.
+                    if (string.IsNullOrWhiteSpace(settings.WindowProcess))
+                        settings.WindowProcess = Path.GetFileNameWithoutExtension(game);
+                    Overlay.ExitWithTarget = true;
+                }
+                catch (Exception e) { Log.Write($"could not start {Path.GetFileName(game)}: {e.Message}"); }
+            }
+        }
+
+        using var single = new Mutex(true, "GameSubtitleTranslator-single-instance", out bool first);
+        if (!first) return 0;
+        ApplicationConfiguration.Initialize();
+        L.Init(settings);
+        Theme.Apply(settings.Theme);
+        if (OcrEngine.AvailableRecognizerLanguages.Count == 0)
+        {
+            MessageBox.Show(
+                L.S("No Windows OCR (text recognition) language is installed.\n\n" +
+                    "Open Settings > Time & language > Language & region, add the language of the subtitles " +
+                    "(for example English) and make sure its optional features are installed, then start this tool again.",
+                    "Yüklü bir Windows OCR (metin tanıma) dili yok.\n\n" +
+                    "Ayarlar > Saat ve dil > Dil ve bölge'yi açın, altyazıların dilini (örneğin İngilizce) ekleyin " +
+                    "ve isteğe bağlı özelliklerinin yüklü olduğundan emin olun; sonra aracı yeniden başlatın."),
+                Tray.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return 1;
+        }
+        bool Has(string a) => args.Contains(a, StringComparer.OrdinalIgnoreCase);
+        string? startNotice = Has("--updated")
+            ? L.S($"Updated to version {Updater.CurrentText}.", $"Sürüm {Updater.CurrentText} sürümüne güncellendi.")
+            : Has("--update-failed")
+                ? L.S("The update could not be installed; the previous version was kept. See the log for details.",
+                      "Güncelleme kurulamadı; önceki sürüm korundu. Ayrıntılar kayıt dosyasında.")
+                : null;
+        if (startNotice != null) Log.Write(Has("--updated") ? $"running version {Updater.CurrentText} after update" : "started after a failed update");
+        RunOverlay(settings, openWindow: !settings.WelcomeShown && game == null || Has("--settings"), startNotice);
+        return 0;
     }
 
-    static void RunOverlay(Settings settings)
+    // Writes selftest-result.txt next to the exe. Exit code 0 = every sample was read and translated.
+    // "--source xx" / "--target yy" override the languages for this run only (settings are not changed).
+    static int RunSelfTest(string[] args)
     {
+        var outPath = Path.Combine(AppContext.BaseDirectory, "selftest-result.txt");
+        var settings = Settings.Load();
+        string? Arg(string name)
+        {
+            int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+        settings.SourceLanguage = Arg("--source") ?? settings.SourceLanguage;
+        settings.TargetLanguage = Arg("--target") ?? settings.TargetLanguage;
+        var (report, ok) = SelfTest.Run(settings);
+        File.WriteAllText(outPath, report, new UTF8Encoding(true));
+        return ok ? 0 : 1;
+    }
+
+    static void RunOverlay(Settings settings, bool openWindow, string? startNotice)
+    {
+        appSettings = settings;
         using var overlay = new Overlay(settings);
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Translation on/off (Ctrl+Alt+T)", null, (_, _) => overlay.ToggleEnabled());
-        menu.Items.Add("Show capture region (Ctrl+Alt+R)", null, (_, _) => overlay.ToggleRegion());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(LanguageMenu("Target language", overlay, isSource: false));
-        menu.Items.Add(LanguageMenu("Source language", overlay, isSource: true));
-        menu.Items.Add("Next favorite target (Ctrl+Alt+L)", null, (_, _) => overlay.CycleFavorite());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Open settings (restart to apply)", null, (_, _) => OpenFile(Settings.PathOf()));
-        menu.Items.Add("Open log", null, (_, _) => OpenFile(Log.FilePath));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => Application.Exit());
-        Tray.Icon = new NotifyIcon { Icon = SystemIcons.Information, Visible = true, ContextMenuStrip = menu };
+        OverlayInstance = overlay;
+        using var icon = AppIcon.Create(32);
+        Tray.Icon = new NotifyIcon { Icon = icon, Visible = true };
+        Tray.Icon.MouseDoubleClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
+        Tray.Icon.BalloonTipClicked += (_, _) => { if (Tray.LastNotice == Tray.NoticeKind.Update) ShowWindow(); };
+        BuildTrayMenu();
         Tray.UpdateText(overlay.LanguagePair);
-        Tray.Notify($"Running ({overlay.LanguagePair}). Ctrl+Alt+T: on/off, Ctrl+Alt+R: capture region, Ctrl+Alt+L: next language");
+        overlay.StateChanged += () => Tray.UpdateText(overlay.LanguagePair);
+        // The tray menu shows "Update to version X" while an update is available.
+        var lastAvailable = Updater.Available;
+        Updater.Changed += () =>
+        {
+            if (Updater.Available == lastAvailable) return;
+            lastAvailable = Updater.Available;
+            BuildTrayMenu();
+        };
+        overlay.Load += (_, _) => _ = Updater.AutoCheckAsync(settings);
+        if (openWindow)
+        {
+            overlay.Load += (_, _) => BeginShowWindow();
+        }
+        else if (startNotice != null)
+        {
+            Tray.Notify(startNotice);
+        }
+        else
+        {
+            Tray.Notify(L.S($"Running ({overlay.LanguagePair}). Double-click the tray icon for settings. Ctrl+Alt+T: on/off, Ctrl+Alt+R: capture region, Ctrl+Alt+L: next language",
+                            $"Çalışıyor ({overlay.LanguagePair}). Ayarlar için tepsi simgesine çift tıklayın. Ctrl+Alt+T: aç/kapa, Ctrl+Alt+R: okunan alan, Ctrl+Alt+L: sonraki dil"));
+        }
         Application.Run(overlay);
         Tray.Icon.Visible = false;
+    }
+
+    static void BeginShowWindow()
+    {
+        var o = OverlayInstance;
+        if (o == null) return;
+        o.BeginInvoke(() =>
+        {
+            ShowWindow();
+            if (appSettings is { WelcomeShown: false } s) { s.WelcomeShown = true; s.Save(); }
+        });
+    }
+
+    public static void ShowWindow()
+    {
+        if (OverlayInstance == null || appSettings == null) return;
+        if (window == null || window.IsDisposed) window = new MainWindow(OverlayInstance, appSettings);
+        window.ShowAndActivate();
+    }
+
+    // Opens the window (so the download progress is visible) and installs the available update.
+    public static void StartUpdate()
+    {
+        ShowWindow();
+        _ = Updater.UpdateAsync(window);
+    }
+
+    static async Task CheckForUpdatesFromTray()
+    {
+        var outcome = await Updater.CheckAsync();
+        switch (outcome)
+        {
+            case Updater.CheckOutcome.UpdateAvailable when Updater.Available is { } r:
+                Tray.Notify(L.S($"Version {r.VersionText} is available. Click here or open the window to update.",
+                                $"Sürüm {r.VersionText} yayınlandı. Güncellemek için buraya tıklayın ya da pencereyi açın."), Tray.NoticeKind.Update);
+                break;
+            case Updater.CheckOutcome.UpToDate:
+                Tray.Notify(L.S($"You have the latest version ({Updater.CurrentText}).", $"En son sürümü kullanıyorsunuz ({Updater.CurrentText})."));
+                break;
+            default:
+                Tray.Notify(L.S("Could not check for updates (no connection to GitHub?).", "Güncellemeler denetlenemedi (GitHub'a bağlantı yok mu?)."));
+                break;
+        }
+    }
+
+    // Tray menu (rebuilt when the interface language changes).
+    public static void BuildTrayMenu()
+    {
+        var overlay = OverlayInstance;
+        if (overlay == null || Tray.Icon == null) return;
+        var old = Tray.Icon.ContextMenuStrip;
+        var menu = ThemedMenu.Create(Theme.SystemScale());
+        if (Updater.Available is { } release)
+        {
+            var upd = new ToolStripMenuItem(L.S($"Version {release.VersionText} available — Update", $"Sürüm {release.VersionText} yayınlandı — Güncelle"), null, (_, _) => StartUpdate());
+            upd.Font = new Font(menu.Font, FontStyle.Bold);
+            menu.Items.Add(upd);
+            menu.Items.Add(new ToolStripSeparator());
+        }
+        var open = new ToolStripMenuItem(L.S("Open Game Subtitle Translator", "Game Subtitle Translator'ı aç"), null, (_, _) => ShowWindow());
+        open.Font = new Font(menu.Font, FontStyle.Bold);
+        menu.Items.Add(open);
+        menu.Items.Add(new ToolStripSeparator());
+        var onOff = new ToolStripMenuItem(L.S("Translation on/off", "Çeviri aç/kapa"), null, (_, _) => overlay.ToggleEnabled()) { ShortcutKeyDisplayString = "Ctrl+Alt+T" };
+        var frame = new ToolStripMenuItem(L.S("Show capture region", "Okunan alanı göster"), null, (_, _) => overlay.ToggleRegion()) { ShortcutKeyDisplayString = "Ctrl+Alt+R" };
+        menu.Items.Add(onOff);
+        menu.Items.Add(frame);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(LanguageMenu(L.S("Target language", "Hedef dil"), overlay, isSource: false));
+        menu.Items.Add(LanguageMenu(L.S("Source language", "Kaynak dil"), overlay, isSource: true));
+        menu.Items.Add(new ToolStripMenuItem(L.S("Next favourite language", "Sonraki favori dil"), null, (_, _) => overlay.CycleFavorite()) { ShortcutKeyDisplayString = "Ctrl+Alt+L" });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(L.S("Settings…", "Ayarlar…"), null, (_, _) => ShowWindow());
+        menu.Items.Add(L.S("Open log", "Kayıt dosyasını aç"), null, (_, _) => OpenFile(Log.FilePath));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(L.S("Check for updates", "Güncellemeleri denetle"), null, async (_, _) => await CheckForUpdatesFromTray());
+        var auto = new ToolStripMenuItem(L.S("Check for updates at start-up", "Açılışta güncellemeleri denetle"), null, (_, _) =>
+        {
+            if (appSettings == null) return;
+            appSettings.CheckForUpdates = !appSettings.CheckForUpdates;
+            appSettings.Save();
+        });
+        menu.Items.Add(auto);
+        menu.Items.Add(new ToolStripMenuItem(
+            L.S($"Version {Updater.CurrentText} · Made by mcozcan.com", $"Sürüm {Updater.CurrentText} · mcozcan.com tarafından yapılmıştır"),
+            null, (_, _) => OpenUrl(Tray.AuthorUrl)) { ToolTipText = Tray.AuthorUrl });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(L.S("Exit", "Çıkış"), null, (_, _) => Application.Exit());
+        menu.Opening += (_, _) =>
+        {
+            onOff.Checked = overlay.IsOn;
+            frame.Checked = overlay.FrameShown;
+            auto.Checked = appSettings?.CheckForUpdates ?? true;
+        };
+        Tray.Icon.ContextMenuStrip = menu;
+        old?.Dispose();
     }
 
     // "Target language" / "Source language" submenu: common languages, "Other..." for any code,
@@ -843,15 +1358,16 @@ static class Program
         {
             if (isSource) overlay.SetSource(code); else overlay.SetTarget(code);
         }
+        string otherText = L.S("Other… (enter code)", "Diğer… (kod girin)");
         if (isSource)
         {
-            root.DropDownItems.Add(new ToolStripMenuItem("Auto-detect") { Tag = "auto" });
+            root.DropDownItems.Add(new ToolStripMenuItem(L.S("Auto-detect", "Otomatik algıla")) { Tag = "auto" });
             root.DropDownItems.Add(new ToolStripSeparator());
         }
         foreach (var (code, name) in Languages.Common)
-            root.DropDownItems.Add(new ToolStripMenuItem($"{name} ({code})") { Tag = code });
+            root.DropDownItems.Add(new ToolStripMenuItem(name) { Tag = code, ShortcutKeyDisplayString = code });
         root.DropDownItems.Add(new ToolStripSeparator());
-        var other = new ToolStripMenuItem("Other... (enter code)") { Tag = "" };
+        var other = new ToolStripMenuItem(otherText) { Tag = "" };
         root.DropDownItems.Add(other);
         foreach (ToolStripItem item in root.DropDownItems)
             if (item is ToolStripMenuItem mi && mi.Tag is string code)
@@ -859,7 +1375,7 @@ static class Program
                 {
                     if (code.Length > 0) { Apply(code); return; }
                     var current = isSource ? overlay.SourceLanguage : overlay.TargetLanguage;
-                    var entered = CodePrompt.Ask(isSource ? "Source language" : "Target language", Languages.IsAuto(current) ? "" : current);
+                    var entered = CodePrompt.Ask(title, Languages.IsAuto(current) ? "" : current);
                     if (entered != null) Apply(entered);
                 };
         root.DropDownOpening += (_, _) =>
@@ -873,12 +1389,12 @@ static class Program
                 any |= mi.Checked;
             }
             other.Checked = !any;
-            other.Text = any ? "Other... (enter code)" : $"Other: {current} (enter code)";
+            other.Text = any ? otherText : L.S($"Other: {current} (enter code)", $"Diğer: {current} (kod girin)");
         };
         return root;
     }
 
-    static void OpenFile(string path)
+    public static void OpenFile(string path)
     {
         try
         {
@@ -886,5 +1402,11 @@ static class Program
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         catch (Exception e) { Log.Write($"could not open {Path.GetFileName(path)}: {e.Message}"); }
+    }
+
+    public static void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception e) { Log.Write($"could not open {url}: {e.Message}"); }
     }
 }
