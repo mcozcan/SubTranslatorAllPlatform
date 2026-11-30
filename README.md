@@ -8,7 +8,9 @@ It works with **any game or video player that shows subtitles as on-screen text 
 borderless window**. It does not inject into, patch or read the memory of the program you are
 watching; it only looks at the screen, the same way a screenshot tool does.
 
-> **[Türkçe açıklama aşağıda](#türkçe)**
+> **🇹🇷 Türkçe oyun çeviri programı:** İngilizce (ya da başka dilde) oyunların altyazılarını oynarken
+> anında **Türkçeye çevirir**. Ücretsiz Türkçe altyazı çevirici, Türkçe yama olmayan oyunlar için ekran
+> çevirisi. **[Türkçe açıklama aşağıda](#türkçe)**
 
 ![The main window (dark theme)](docs/screenshots/main-window-dark-en.png)
 
@@ -309,7 +311,11 @@ starting with `updater:`). The files of the version before the update are in the
 
 # Türkçe
 
-## Oyun Altyazı Çevirmeni
+## Oyun Altyazı Çevirmeni: Türkçe oyun çeviri programı
+
+Türkçe dil desteği ya da Türkçe yaması olmayan oyunları **Türkçe altyazıyla** oynamak için ücretsiz
+bir **oyun çeviri programı**. İngilizce altyazıları oyun sırasında otomatik olarak Türkçeye çevirir;
+kurulum, yama ya da oyun dosyalarına dokunma gerektirmez. Türkçe dışında istediğiniz dile de çevirir.
 
 **Windows için canlı, ekran üstü altyazı çevirisi.** Araç bir oyunun (ya da video oynatıcının)
 altyazı bölgesini izler, metni Windows'un içinde gelen OCR (metin tanıma) motoruyla okur, çevirir
