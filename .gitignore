@@ -1,0 +1,23 @@
+# Build output
+bin/
+obj/
+out/
+dist/
+*.zip
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Runtime files written next to the exe
+*.log
+translator-log.txt
+selftest-result.txt
+settings.json
+debug/
+tani/
+altyazi-*.txt
+ayarlar.json
