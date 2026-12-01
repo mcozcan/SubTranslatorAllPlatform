@@ -5,17 +5,20 @@
 [![Latest downloads](https://img.shields.io/github/downloads/mcozcan/game-subtitle-translator/latest/total?label=latest%20downloads)](https://github.com/mcozcan/game-subtitle-translator/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Live, on-screen subtitle translation for Windows.** The tool watches the subtitle area of a game
-(or a video player), reads the text with the OCR engine that is built into Windows, translates it and
-draws the translation right on top of the original subtitle, while you play.
+**Live, on-screen subtitle translation for Windows: series, movies, videos and games.** The tool
+watches the subtitle area of a video player, a browser or a game, reads the text with the OCR engine
+that is built into Windows, translates it and draws the translation right on top of the original
+subtitle, while you watch or play.
 
-It works with **any game or video player that shows subtitles as on-screen text in a windowed or
-borderless window**. It does not inject into, patch or read the memory of the program you are
+It works with **any video player, browser or game that shows subtitles as on-screen text in a windowed
+or borderless window**: a series in VLC or MPC-HC, a YouTube video, a game. It does not inject into, patch or read the memory of the program you are
 watching; it only looks at the screen, the same way a screenshot tool does.
 
-> **🇹🇷 Türkçe oyun çeviri programı:** İngilizce (ya da başka dilde) oyunların altyazılarını oynarken
-> anında **Türkçeye çevirir**. Ücretsiz Türkçe altyazı çevirici, Türkçe yama olmayan oyunlar için ekran
-> çevirisi. **[Türkçe açıklama aşağıda](#türkçe)**
+> 🍎 **On a Mac?** Use [Subtitle Translator for Mac](https://github.com/mcozcan/subtitle-translator-mac).
+
+> **🇹🇷 Türkçe altyazı çevirici:** İngilizce (ya da başka dilde) dizi, film, video ve oyun altyazılarını
+> izlerken ya da oynarken anında **Türkçeye çevirir**. Ücretsiz ekran çevirisi; Türkçe altyazısı olmayan
+> diziler ve Türkçe yaması olmayan oyunlar için. **[Türkçe açıklama aşağıda](#türkçe)**
 
 ![The main window (dark theme)](docs/screenshots/main-window-dark-en.png)
 
@@ -304,7 +307,7 @@ starting with `updater:`). The files of the version before the update are in the
 - The overlay is excluded from screen capture, so it will not appear in your screenshots, recordings
   or streams. This is intentional (it also stops the tool from reading its own translation).
 - The exe is not code-signed.
-- Windows only.
+- Windows only. For macOS, see [Subtitle Translator for Mac](https://github.com/mcozcan/subtitle-translator-mac).
 
 ## License
 
@@ -316,15 +319,18 @@ starting with `updater:`). The files of the version before the update are in the
 
 # Türkçe
 
-## Oyun Altyazı Çevirmeni: Türkçe oyun çeviri programı
+## Altyazı Çevirmeni: dizi, film, video ve oyunlar için Türkçe çeviri programı
 
-Türkçe dil desteği ya da Türkçe yaması olmayan oyunları **Türkçe altyazıyla** oynamak için ücretsiz
-bir **oyun çeviri programı**. İngilizce altyazıları oyun sırasında otomatik olarak Türkçeye çevirir;
-kurulum, yama ya da oyun dosyalarına dokunma gerektirmez. Türkçe dışında istediğiniz dile de çevirir.
+Türkçe altyazısı olmayan **dizi ve filmleri**, YouTube videolarını ve Türkçe yaması olmayan **oyunları**
+Türkçe altyazıyla izlemek ya da oynamak için ücretsiz bir **altyazı çeviri programı**. Ekrandaki
+İngilizce altyazıları otomatik olarak Türkçeye çevirir; kurulum, yama ya da dosyalara dokunma
+gerektirmez. Türkçe dışında istediğiniz dile de çevirir.
 
-**Windows için canlı, ekran üstü altyazı çevirisi.** Araç bir oyunun (ya da video oynatıcının)
-altyazı bölgesini izler, metni Windows'un içinde gelen OCR (metin tanıma) motoruyla okur, çevirir
-ve çeviriyi siz oynarken orijinal altyazının tam üstünde gösterir.
+🍎 **Mac kullanıyorsanız:** [Subtitle Translator for Mac](https://github.com/mcozcan/subtitle-translator-mac)
+
+**Windows için canlı, ekran üstü altyazı çevirisi.** Araç bir video oynatıcının, tarayıcının ya da
+oyunun altyazı bölgesini izler, metni Windows'un içinde gelen OCR (metin tanıma) motoruyla okur,
+çevirir ve çeviriyi siz izlerken ya da oynarken orijinal altyazının tam üstünde gösterir.
 
 **Altyazıları ekranda yazı olarak gösteren ve pencereli ya da kenarlıksız pencerede çalışan her oyun
 veya video oynatıcıyla** çalışır. İzlediğiniz programa kod enjekte etmez, onu değiştirmez, belleğini
@@ -601,7 +607,7 @@ Araç önceki sürümü yeniden başlatır ve bunu bildirir. Ayrıntılar `trans
 - Çeviri kutusu ekran yakalamanın dışında tutulur; ekran görüntülerinizde, kayıtlarınızda veya
   yayınlarınızda görünmez. Bu bilinçli bir tercihtir (aracın kendi çevirisini okumasını da engeller).
 - Exe kod imzalı değildir.
-- Yalnızca Windows.
+- Yalnızca Windows. Mac için [Subtitle Translator for Mac](https://github.com/mcozcan/subtitle-translator-mac).
 
 ## Lisans
 
