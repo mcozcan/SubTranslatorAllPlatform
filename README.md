@@ -1,5 +1,10 @@
 # Game Subtitle Translator
 
+[![Latest release](https://img.shields.io/github/v/release/mcozcan/game-subtitle-translator)](https://github.com/mcozcan/game-subtitle-translator/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/mcozcan/game-subtitle-translator/total?label=downloads)](https://github.com/mcozcan/game-subtitle-translator/releases)
+[![Latest downloads](https://img.shields.io/github/downloads/mcozcan/game-subtitle-translator/latest/total?label=latest%20downloads)](https://github.com/mcozcan/game-subtitle-translator/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Live, on-screen subtitle translation for Windows.** The tool watches the subtitle area of a game
 (or a video player), reads the text with the OCR engine that is built into Windows, translates it and
 draws the translation right on top of the original subtitle, while you play.
