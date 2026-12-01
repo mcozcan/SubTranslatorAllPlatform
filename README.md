@@ -48,7 +48,33 @@ Made by [mcozcan.com](https://mcozcan.com)
 
 Prefer Terminal? This replaces step 2: `xattr -dr com.apple.quarantine "/Applications/Subtitle Translator.app"`
 
+Seeing **“Apple could not verify…”** or **“is damaged”**? See [the fix below](#apple-could-not-verify-warning).
+
 Requires macOS 14 Sonoma or later. Works on Apple Silicon and Intel Macs.
+
+## “Apple could not verify…” warning
+
+The first time you open Subtitle Translator, macOS may say:
+
+> **“Subtitle Translator” Not Opened.** Apple could not verify “Subtitle Translator” is free of malware that may harm your Mac or compromise your privacy.
+
+or, on some Macs, that **“Subtitle Translator” is damaged and can't be opened**.
+
+This does **not** mean the app is harmful. macOS shows it for every app that is not notarized by Apple (notarization needs a paid Apple Developer account). Subtitle Translator is open source: you can read every line here, or build it yourself (see *Build from source*).
+
+**Fix it once, either way:**
+
+1. Click **Done** (not *Move to Trash*).
+2. Open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to Subtitle Translator. The button shows up for about an hour after you tried to open the app.
+3. Enter your password and click **Open Anyway** again.
+
+**Or in Terminal** (also fixes the *damaged* message):
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Subtitle Translator.app"
+```
+
+After that the app opens normally, and updates keep working without the warning.
 
 ## How to use it
 
@@ -125,7 +151,33 @@ Releases are signed with one fixed certificate (see `scripts/signing-keychain.sh
 2. Applications'tan açın. İlk açılışta macOS uygulamayı doğrulayamadığını söyler, çünkü henüz Apple tarafından onaylanmadı. **Bitti**'ye tıklayın, **Sistem Ayarları → Gizlilik ve Güvenlik**'i açın, aşağı kaydırın ve **Yine de Aç**'a tıklayın. Bunu bir kez yaparsınız.
 3. Sorulduğunda **Ekran Kaydı** iznini verin (ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı**), sonra uygulamayı yeniden açın. Altyazı alanını okumak için bu izin gerekir.
 
+**“Apple doğrulayamadı…”** ya da **“hasarlı”** uyarısı mı çıktı? [Çözümü aşağıda](#apple-doğrulayamadı-uyarısı).
+
 macOS 14 Sonoma veya sonrası gerekir. Apple Silicon ve Intel Mac'lerde çalışır.
+
+## “Apple doğrulayamadı…” uyarısı
+
+Subtitle Translator'ı ilk açtığınızda macOS şuna benzer bir uyarı gösterebilir:
+
+> **“Subtitle Translator” açılmadı.** Apple, “Subtitle Translator” uygulamasının Mac'inize zarar verebilecek veya gizliliğinizi tehlikeye atabilecek kötü amaçlı yazılım içermediğini doğrulayamadı.
+
+ya da bazı Mac'lerde **“Subtitle Translator” hasarlı ve açılamıyor** der.
+
+Bu, uygulamanın zararlı olduğu anlamına **gelmez**. macOS bu uyarıyı Apple tarafından onaylanmamış (notarize edilmemiş) her uygulamada gösterir; onay ücretli Apple Developer hesabı ister. Subtitle Translator açık kaynaklıdır: kodun her satırını burada okuyabilir ya da kendiniz derleyebilirsiniz.
+
+**Bir kez çözmeniz yeterli:**
+
+1. **Bitti**'ye tıklayın (*Çöp Kutusu'na Taşı*'ya değil).
+2. **Sistem Ayarları → Gizlilik ve Güvenlik**'i açın, **Güvenlik** bölümüne kaydırın ve Subtitle Translator'ın yanındaki **Yine de Aç**'a tıklayın. Düğme, uygulamayı açmayı denedikten sonra yaklaşık bir saat görünür.
+3. Parolanızı girin ve yeniden **Yine de Aç**'a tıklayın.
+
+**Ya da Terminal'de** (*hasarlı* uyarısını da çözer):
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Subtitle Translator.app"
+```
+
+Bundan sonra uygulama normal açılır; güncellemeler de uyarı çıkmadan çalışır.
 
 ## Nasıl kullanılır
 
