@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.3] - 2026-12-03
+
+### Fixed
+- Subtitles were missed or shown late in games. The capture pool filled up between reads and the
+  tool read an old frame; it now always keeps and reads the newest frame, and no longer blocks while
+  waiting for the first frame of a newly followed window.
+
 ## [1.1.2] - 2026-12-03
 
 ### Fixed

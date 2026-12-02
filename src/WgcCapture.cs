@@ -60,6 +60,9 @@ sealed unsafe class WgcCapture : IDisposable
     IntPtr dev, ctx, staging;
     uint stW, stH;
     Windows.Graphics.SizeInt32 poolSize;
+    readonly object gate = new();
+    Direct3D11CaptureFrame? pending;   // newest frame not yet copied
+    bool disposed;
 
     public WgcCapture(IntPtr hwnd)
     {
@@ -94,6 +97,7 @@ sealed unsafe class WgcCapture : IDisposable
         // 3) Kare havuzu ve oturum (serbest iş parçacıklı: dispatcher gerekmez)
         poolSize = item.Size;
         pool = Direct3D11CaptureFramePool.CreateFreeThreaded(d3dDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, poolSize);
+        pool.FrameArrived += (p, _) => OnFrame(p);
         session = pool.CreateCaptureSession(item);
         try { session.IsCursorCaptureEnabled = false; } catch { }
         TryDisableBorder();
@@ -114,18 +118,38 @@ sealed unsafe class WgcCapture : IDisposable
         catch { }
     }
 
-    /// <summary>En yeni kareyi hazırlar. İlk kare gelene kadar false döner.</summary>
-    void Pump()
+    // Runs on a pool thread for every game frame. It only keeps the newest frame (releasing the older
+    // one back to the pool), so the pool never fills up and drops fresh frames, and the image read at
+    // the next tick is the latest one, not a stale one.
+    void OnFrame(Direct3D11CaptureFramePool p)
     {
-        Direct3D11CaptureFrame? last = null;
-        while (true)
+        try
         {
-            var f = pool.TryGetNextFrame();
-            if (f == null) break;
-            last?.Dispose();
-            last = f;
+            Direct3D11CaptureFrame? newest = null;
+            while (true)
+            {
+                var f = p.TryGetNextFrame();
+                if (f == null) break;
+                newest?.Dispose();
+                newest = f;
+            }
+            if (newest == null) return;
+            lock (gate)
+            {
+                if (disposed) { newest.Dispose(); return; }
+                pending?.Dispose();
+                pending = newest;
+            }
         }
+        catch { }
+    }
+
+    // Caller holds gate.
+    void CopyPending()
+    {
+        var last = pending;
         if (last == null) return;
+        pending = null;
         try
         {
             if (last.ContentSize.Width != poolSize.Width || last.ContentSize.Height != poolSize.Height)
@@ -175,12 +199,17 @@ sealed unsafe class WgcCapture : IDisposable
     /// </summary>
     public bool Grab(Rectangle crop, Bitmap dest)
     {
-        Pump();
-        if (staging == IntPtr.Zero)
+        lock (gate)
         {
-            for (int i = 0; i < 20 && staging == IntPtr.Zero; i++) { Thread.Sleep(25); Pump(); }
-            if (staging == IntPtr.Zero) return false;
+            if (disposed) return false;
+            CopyPending();
+            if (staging == IntPtr.Zero) return false;   // first frame not here yet; never block the UI
+            return ReadStaging(crop, dest);
         }
+    }
+
+    bool ReadStaging(Rectangle crop, Bitmap dest)
+    {
         Mapped m;
         if (((delegate* unmanaged<IntPtr, IntPtr, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, staging, 0, 1, 0, &m) < 0) return false;
         var bd = dest.LockBits(new Rectangle(0, 0, dest.Width, dest.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
@@ -208,11 +237,16 @@ sealed unsafe class WgcCapture : IDisposable
 
     public void Dispose()
     {
-        try { session.Dispose(); } catch { }
-        try { pool.Dispose(); } catch { }
-        if (staging != IntPtr.Zero) Marshal.Release(staging);
-        if (ctx != IntPtr.Zero) Marshal.Release(ctx);
-        if (dev != IntPtr.Zero) Marshal.Release(dev);
-        staging = ctx = dev = IntPtr.Zero;
+        lock (gate)
+        {
+            disposed = true;
+            try { session.Dispose(); } catch { }
+            pending?.Dispose(); pending = null;
+            try { pool.Dispose(); } catch { }
+            if (staging != IntPtr.Zero) Marshal.Release(staging);
+            if (ctx != IntPtr.Zero) Marshal.Release(ctx);
+            if (dev != IntPtr.Zero) Marshal.Release(dev);
+            staging = ctx = dev = IntPtr.Zero;
+        }
     }
 }
