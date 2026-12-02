@@ -17,7 +17,6 @@ sealed unsafe class WgcCapture : IDisposable
     [ComImport, Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IGraphicsCaptureItemInterop
     {
-        void GetIids(); void GetRuntimeClassName(); void GetTrustLevel();
         IntPtr CreateForWindow(IntPtr window, ref Guid iid);
         IntPtr CreateForMonitor(IntPtr monitor, ref Guid iid);
     }

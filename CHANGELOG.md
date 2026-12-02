@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.2] - 2026-12-03
+
+### Fixed
+- Windows.Graphics.Capture could not start in 1.1.1 (wrong COM interface layout), so the tool fell
+  back to screen copies and could crash. Capture now starts and the window is read correctly.
+
 ## [1.1.1] - 2026-12-03
 
 ### Fixed

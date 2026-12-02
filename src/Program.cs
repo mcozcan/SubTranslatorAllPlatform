@@ -841,7 +841,7 @@ sealed class Overlay : Form
         }
         catch (Exception e)
         {
-            Log.Write($"Windows.Graphics.Capture unavailable, using screen copy: {e.Message}");
+            Log.Write($"Windows.Graphics.Capture unavailable, using screen copy: {e}");
             wgcDisabled = true;
             try { wgc?.Dispose(); } catch { }
             wgc = null;
