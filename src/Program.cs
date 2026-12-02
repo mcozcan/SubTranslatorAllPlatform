@@ -187,6 +187,7 @@ static class Native
 {
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hWnd, int attr, out RECT r, int size);
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT r);
@@ -601,6 +602,8 @@ sealed class Overlay : Form
     int stableCount;
     DateTime lastSeen = DateTime.MinValue;
     Rectangle targetRect, lastRegion;
+    WgcCapture? wgc;
+    bool wgcDisabled, affinityOn;
     IntPtr targetName;
     string targetNameText = "";
     static readonly string[] ShellClasses = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "NotifyIconOverflowWindow"];
@@ -633,7 +636,6 @@ sealed class Overlay : Form
         timer.Tick += async (_, _) => await TickAsync();
         Load += (_, _) =>
         {
-            Native.SetWindowDisplayAffinity(Handle, Native.WDA_EXCLUDEFROMCAPTURE);
             var failed = new List<string>();
             foreach (var (id, key) in new[] { (1, Keys.T), (2, Keys.R), (3, Keys.L) })
                 if (!Native.RegisterHotKey(Handle, id, Native.MOD_CONTROL | Native.MOD_ALT, (uint)key))
@@ -819,6 +821,34 @@ sealed class Overlay : Form
         return IntPtr.Zero;
     }
 
+    // Reads the target window with Windows.Graphics.Capture, so our own overlay is never in the
+    // image and no capture-exclusion flag is needed (that flag and GDI screen copies make NVIDIA
+    // Instant Replay switch itself off). true: read; false: waiting for the first frame;
+    // null: unavailable (use the screen-copy fallback).
+    bool? GrabWgc(IntPtr window, Rectangle region, Bitmap shot)
+    {
+        if (wgcDisabled || window == IntPtr.Zero) return null;
+        try
+        {
+            if (wgc == null || wgc.Hwnd != window || wgc.Closed)
+            {
+                wgc?.Dispose();
+                wgc = new WgcCapture(window);
+                Log.Write("capture: Windows.Graphics.Capture");
+            }
+            if (Native.DwmGetWindowAttribute(window, 9, out Native.RECT fb, 16) != 0) return null;
+            return wgc.Grab(new Rectangle(region.X - fb.Left, region.Y - fb.Top, region.Width, region.Height), shot);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"Windows.Graphics.Capture unavailable, using screen copy: {e.Message}");
+            wgcDisabled = true;
+            try { wgc?.Dispose(); } catch { }
+            wgc = null;
+            return null;
+        }
+    }
+
     Rectangle SubRegion(Rectangle g) => new(
         g.X + (int)(g.Width * settings.RegionLeft),
         g.Y + (int)(g.Height * settings.RegionTop),
@@ -866,8 +896,20 @@ sealed class Overlay : Form
             if (showRegion) RegionFrame.ShowAt(region); else RegionFrame.HideFrame();
 
             using var shot = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(shot))
+            var got = GrabWgc(window, region, shot);
+            if (got == false) return;               // first frame not here yet
+            if (got == null)
+            {
+                // Fallback: read the screen, and hide our own windows from that capture.
+                if (!affinityOn)
+                {
+                    affinityOn = true;
+                    Native.SetWindowDisplayAffinity(Handle, Native.WDA_EXCLUDEFROMCAPTURE);
+                    RegionFrame.UseAffinity = true;
+                }
+                using var g = Graphics.FromImage(shot);
                 g.CopyFromScreen(region.Location, Point.Empty, region.Size);
+            }
             reader.KeepMask = PreviewWanted && PreviewMask;
             var text = await reader.ReadAsync(shot);
             if (settings.SaveDebugImages) SaveProbe(shot, region, text);
@@ -1015,6 +1057,7 @@ sealed class PassiveForm : Form
 static class RegionFrame
 {
     static Form? frame;
+    public static bool UseAffinity;
     public static bool Visible => frame is { Visible: true };
     public static void ShowAt(Rectangle r)
     {
@@ -1027,10 +1070,11 @@ static class RegionFrame
             };
             frame.Paint += (_, e) => { using var pen = new Pen(Color.Red, 4); e.Graphics.DrawRectangle(pen, 2, 2, frame.Width - 4, frame.Height - 4); };
             // Excluded from capture so the red frame is never read by the OCR itself.
-            frame.Load += (_, _) => Native.SetWindowDisplayAffinity(frame.Handle, Native.WDA_EXCLUDEFROMCAPTURE);
+            frame.Load += (_, _) => { if (UseAffinity) Native.SetWindowDisplayAffinity(frame.Handle, Native.WDA_EXCLUDEFROMCAPTURE); };
         }
         frame.SetBounds(r.X, r.Y, r.Width, r.Height);
         if (!frame.Visible) frame.Show();
+        if (UseAffinity) Native.SetWindowDisplayAffinity(frame.Handle, Native.WDA_EXCLUDEFROMCAPTURE);
         frame.Invalidate();
     }
     public static void HideFrame() { if (frame is { Visible: true }) frame.Hide(); }

@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.1] - 2026-12-03
+
+### Fixed
+- NVIDIA Instant Replay (ShadowPlay) switched itself off while the tool ran. The game window is now
+  read with Windows.Graphics.Capture instead of GDI screen copies plus the capture-exclusion window
+  flag. The old method is only used as a fallback when Windows.Graphics.Capture is unavailable.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added
