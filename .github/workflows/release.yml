@@ -1,46 +1,63 @@
-# Builds every platform when a tag like v2.0.0 is pushed and attaches all files to one release.
+# Builds Windows and Linux when a tag like v2.0.0 is pushed (or when started by hand with a tag)
+# and attaches the files to that release. The macOS .dmg is built and signed on a Mac and uploaded
+# to the same release by hand (the same signature every time keeps the Screen Recording permission).
 name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build, for example v2.0.0'
+        required: true
 permissions:
   contents: write
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '9.0.x' }
+        with:
+          dotnet-version: '9.0.x'
       - run: dotnet test windows/tests/GameSubtitleTranslator.Tests
       - name: Publish
         shell: pwsh
         run: |
-          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $v = $env:TAG.TrimStart('v')
           dotnet publish windows/src -c Release -o out/GameSubtitleTranslator
           Copy-Item LICENSE, windows/README.md, windows/CHANGELOG.md out/GameSubtitleTranslator
-          Compress-Archive out/GameSubtitleTranslator/* "GameSubtitleTranslator-v$v-win-x64.zip"
+          Compress-Archive out/GameSubtitleTranslator "GameSubtitleTranslator-v$v-win-x64.zip" -Force
       - uses: softprops/action-gh-release@v2
-        with: { files: 'GameSubtitleTranslator-*-win-x64.zip' }
-  # macOS: the .dmg is built and signed on a Mac and uploaded to the release by hand (the same
-  # signature every time keeps the Screen Recording permission across updates).
+        with:
+          tag_name: ${{ env.TAG }}
+          files: GameSubtitleTranslator-*-win-x64.zip
   linux:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
+        with:
+          python-version: '3.11'
       - name: Tests
         working-directory: linux
-        run: python -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -t . -v
       - name: Package
         working-directory: linux
         run: |
-          v='${{ github.ref_name }}'; v="${v#v}"
+          v="${TAG#v}"
           tar czf "../SubtitleTranslator-$v-linux.tar.gz" subtitle_translator requirements.txt README.md subtitle-translator.desktop
-          ./build-appimage.sh "$v" || echo "AppImage build failed; tar.gz only"
+          ./build-appimage.sh || echo "AppImage build failed; tar.gz only"
           mv -f dist/*.AppImage .. 2>/dev/null || true
       - uses: softprops/action-gh-release@v2
-        with: { files: |
+        with:
+          tag_name: ${{ env.TAG }}
+          files: |
             SubtitleTranslator-*-linux.tar.gz
-            SubtitleTranslator-*-linux-x86_64.AppImage }
+            SubtitleTranslator-*-linux-x86_64.AppImage
