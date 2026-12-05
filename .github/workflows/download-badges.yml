@@ -3,6 +3,8 @@
 # The macOS number also includes the downloads of the old repository mcozcan/subtitle-translator-mac.
 name: Download counters
 on:
+  push:
+    paths: ['.github/workflows/download-badges.yml']
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
