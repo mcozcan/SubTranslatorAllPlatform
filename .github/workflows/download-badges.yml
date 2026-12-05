@@ -1,0 +1,46 @@
+# Sums release downloads per platform and publishes them as small JSON files on the "badges" branch,
+# which the README badges (shields.io endpoint) read. Runs every 6 hours and by hand.
+# The macOS number also includes the downloads of the old repository mcozcan/subtitle-translator-mac.
+name: Download counters
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  badges:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Count downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sum() { jq -s "[.[][] | .assets[]? | select($1) | .download_count] | add // 0"; }
+          fetch() { gh api --paginate "repos/$1/releases?per_page=100" | jq -c '.[]' ; }
+          new=$(fetch "${{ github.repository }}")
+          old=$(fetch mcozcan/subtitle-translator-mac 2>/dev/null || true)
+          win=$(echo "$new" | jq -s '[.[] | .assets[]? | select(.name | test("win-x64\.zip$")) | .download_count] | add // 0')
+          mac_new=$(echo "$new" | jq -s '[.[] | .assets[]? | select(.name | test("\.dmg$")) | .download_count] | add // 0')
+          mac_old=0
+          if [ -n "$old" ]; then mac_old=$(echo "$old" | jq -s '[.[] | .assets[]? | select(.name | test("\.dmg$")) | .download_count] | add // 0'); fi
+          mac=$((mac_new + mac_old))
+          lin=$(echo "$new" | jq -s '[.[] | .assets[]? | select(.name | test("(AppImage|linux\.tar\.gz)$")) | .download_count] | add // 0')
+          total=$((win + mac + lin))
+          mkdir -p out
+          badge() { printf '{"schemaVersion":1,"label":"%s","message":"%s","color":"%s"}\n' "$1" "$2" "$3" > "out/$4.json"; }
+          badge "downloads" "$win" "0078D6" windows
+          badge "downloads" "$mac" "555555" macos
+          badge "downloads" "$lin" "E95420" linux
+          badge "total downloads" "$total" "7C83FF" total
+          cat out/*.json
+      - name: Publish to the badges branch
+        run: |
+          cd out
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Update download counters"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" badges

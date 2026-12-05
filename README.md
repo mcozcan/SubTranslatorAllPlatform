@@ -1,7 +1,7 @@
 # SubTranslator
 
 [![Latest release](https://img.shields.io/github/v/release/mcozcan/SubTranslatorAllPlatform)](https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/mcozcan/SubTranslatorAllPlatform/total?label=downloads%20(all%20platforms))](https://github.com/mcozcan/SubTranslatorAllPlatform/releases)
+[![Total downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/mcozcan/SubTranslatorAllPlatform/badges/total.json)](https://github.com/mcozcan/SubTranslatorAllPlatform/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **Live, on-screen subtitle translation for Windows, macOS and Linux: series, movies, videos and games.**
@@ -9,14 +9,18 @@ The app watches the subtitle area of a video player, a browser or a game, reads 
 translates it and draws the translation on top of the original subtitle while you watch or play.
 It only looks at the screen, like a screenshot tool: nothing is injected into or read from the program you watch.
 
-| Platform | Folder | Download | OCR |
-|---|---|---|---|
-| Windows 10/11 | [`windows/`](windows) | `GameSubtitleTranslator-<version>-win-x64.zip` | Windows OCR |
-| macOS 14+ | [`macos/`](macos) | `SubtitleTranslator-<version>.dmg` | Apple Vision |
-| Linux (X11, Wayland with `grim`) | [`linux/`](linux) | `SubtitleTranslator-<version>-linux-x86_64.AppImage` | Tesseract |
+## Download
 
-All downloads are on the [Releases page](https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest).
-The download badge above counts every platform together.
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| **Download** | [![Download for Windows](https://img.shields.io/badge/Download-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest) | [![Download for macOS](https://img.shields.io/badge/Download-macOS-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest) | [![Download for Linux](https://img.shields.io/badge/Download-Linux-E95420?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest) |
+| **Downloads** | ![Windows downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/mcozcan/SubTranslatorAllPlatform/badges/windows.json) | ![macOS downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/mcozcan/SubTranslatorAllPlatform/badges/macos.json) | ![Linux downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/mcozcan/SubTranslatorAllPlatform/badges/linux.json) |
+| **File** | `GameSubtitleTranslator-<version>-win-x64.zip` | `SubtitleTranslator-<version>.dmg` | `SubtitleTranslator-<version>-linux-x86_64.AppImage` |
+| **Needs** | Windows 10/11, [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) | macOS 14+ | X11, or Wayland with `grim`; Tesseract |
+| **Details** | [`windows/`](windows) | [`macos/`](macos) | [`linux/`](linux) |
+
+The counters are updated every 6 hours. The macOS counter also includes the downloads of the old
+`subtitle-translator-mac` repository, so the total badge at the top is the sum of everything.
 
 ## Translation services
 
