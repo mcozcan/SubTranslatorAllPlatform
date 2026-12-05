@@ -19,6 +19,12 @@ It only looks at the screen, like a screenshot tool: nothing is injected into or
 | **Needs** | Windows 10/11, [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) | macOS 14+ | X11, or Wayland with `grim`; Tesseract |
 | **Details** | [`windows/`](windows) | [`macos/`](macos) | [`linux/`](linux) |
 
+**macOS with Homebrew:**
+
+```sh
+brew install --cask mcozcan/tap/subtranslator
+```
+
 The counters are updated every 6 hours. The macOS counter also includes the downloads of the old
 `subtitle-translator-mac` repository, so the total badge at the top is the sum of everything.
 

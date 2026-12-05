@@ -46,6 +46,12 @@ Made by [mcozcan.com](https://mcozcan.com)
 2. Open it from Applications. The first time, macOS says it cannot verify the app, because it is not notarized by Apple yet. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 3. Allow **Screen Recording** when asked (or in **System Settings → Privacy & Security → Screen & System Audio Recording**), then reopen the app. It needs this to read the subtitle area.
 
+**With Homebrew:**
+
+```sh
+brew install --cask mcozcan/tap/subtranslator
+```
+
 Prefer Terminal? This replaces step 2: `xattr -dr com.apple.quarantine "/Applications/SubTranslator.app"`
 
 Seeing **“Apple could not verify…”** or **“is damaged”**? See [the fix below](#apple-could-not-verify-warning).
