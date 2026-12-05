@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] - 2026-12-06
+
+### Added
+- Translation services: besides Google Translate you can now pick DeepL, DeepSeek, Ollama (local AI) or any
+  OpenAI-compatible AI service, with a "Test the service" button and clear error messages.
+- Automatic updates: the program checks at start-up and every 6 hours and can install a new version by
+  itself when it starts (switch in the new Updates card). Later checks only show the Update button.
+- The project is now one repository for Windows, macOS and Linux.
+
 ## [1.1.3] - 2026-12-03
 
 ### Fixed

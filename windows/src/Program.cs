@@ -1,4 +1,4 @@
-// Game Subtitle Translator
+// SubTranslator
 // Reads the subtitle area of a game / video window from the screen (Windows OCR),
 // translates it with Google Translate and shows the translation in an overlay on top.
 // It never touches the target program's memory or files; it only looks at the screen.
@@ -51,11 +51,24 @@ public sealed class Settings
     public bool WelcomeShown { get; set; } = false;
     // Save a PNG of the captured region every 5 seconds into the "debug" folder (max 40 files).
     public bool SaveDebugImages { get; set; } = false;
-    // Look for a new version on GitHub at start-up (at most once a day). Updates are never installed
-    // without the user pressing "Update".
+    // Look for a new version on GitHub at start-up and every 6 hours.
     public bool CheckForUpdates { get; set; } = true;
     // Time (UTC) of the last automatic update check.
     public DateTime? LastUpdateCheck { get; set; }
+    // Install a new version found at start-up by itself. Later checks only offer it (no restart while playing).
+    public bool AutoInstallUpdates { get; set; } = true;
+
+    // Translation service: "google" (free, no key), "deepl", "deepseek", "ollama" (local AI) or "openai"
+    // (any OpenAI-compatible AI service: OpenAI, OpenRouter, Groq, LM Studio, ...).
+    public string TranslationService { get; set; } = TranslationServices.Google;
+    public string DeepLKey { get; set; } = "";
+    public string DeepSeekKey { get; set; } = "";
+    public string DeepSeekModel { get; set; } = TranslationServices.DefaultDeepSeekModel;
+    public string OllamaUrl { get; set; } = TranslationServices.DefaultOllamaUrl;
+    public string OllamaModel { get; set; } = "";
+    public string AiUrl { get; set; } = TranslationServices.DefaultAiUrl;
+    public string AiKey { get; set; } = "";
+    public string AiModel { get; set; } = TranslationServices.DefaultAiModel;
 
     static readonly JsonSerializerOptions ReadOptions = new()
     {
@@ -119,6 +132,15 @@ public sealed class Settings
         FavoriteTargets ??= [];
         UiLanguage ??= "";
         Theme ??= "Dark";
+        TranslationService = TranslationServices.Normalize(TranslationService);
+        DeepLKey = (DeepLKey ?? "").Trim();
+        DeepSeekKey = (DeepSeekKey ?? "").Trim();
+        DeepSeekModel = string.IsNullOrWhiteSpace(DeepSeekModel) ? TranslationServices.DefaultDeepSeekModel : DeepSeekModel.Trim();
+        OllamaUrl = string.IsNullOrWhiteSpace(OllamaUrl) ? TranslationServices.DefaultOllamaUrl : OllamaUrl.Trim();
+        OllamaModel = (OllamaModel ?? "").Trim();
+        AiUrl = string.IsNullOrWhiteSpace(AiUrl) ? TranslationServices.DefaultAiUrl : AiUrl.Trim();
+        AiKey = (AiKey ?? "").Trim();
+        AiModel = string.IsNullOrWhiteSpace(AiModel) ? TranslationServices.DefaultAiModel : AiModel.Trim();
     }
 
     // Puts the tuning values (brightness, interval, overlay look) back to their defaults.
@@ -330,9 +352,19 @@ static class Log
 sealed class Translator
 {
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(6) };
+    // Local AI models can take a while, especially for the first line after loading the model.
+    static readonly HttpClient AiHttp = new() { Timeout = TimeSpan.FromSeconds(60) };
     readonly Dictionary<string, string> cache = new();
+    readonly Settings settings;
     string from = "auto", to = "tr";
-    public Translator(string from, string to) => SetLanguages(from, to);
+    // Why the last translation failed (shown in the window), empty after a success.
+    public string LastError { get; private set; } = "";
+
+    public Translator(Settings settings)
+    {
+        this.settings = settings;
+        SetLanguages(settings.SourceLanguage, settings.TargetLanguage);
+    }
 
     // Switching languages clears the cache, so nothing from the previous pair is reused.
     public void SetLanguages(string from, string to)
@@ -342,10 +374,122 @@ sealed class Translator
         cache.Clear();
     }
 
+    // The translation service or its settings changed.
+    public void ServiceChanged() { cache.Clear(); LastError = ""; }
+
+    // A fingerprint of the service settings: a reply that arrives after they changed is dropped.
+    string ServiceKey() => settings.TranslationService switch
+    {
+        TranslationServices.DeepL => "deepl|" + settings.DeepLKey,
+        TranslationServices.DeepSeek => "deepseek|" + settings.DeepSeekKey + "|" + settings.DeepSeekModel,
+        TranslationServices.Ollama => "ollama|" + settings.OllamaUrl + "|" + settings.OllamaModel,
+        TranslationServices.OpenAi => "openai|" + settings.AiUrl + "|" + settings.AiKey + "|" + settings.AiModel,
+        _ => "google",
+    };
+
     public async Task<string?> TranslateAsync(string text)
     {
         if (cache.TryGetValue(text, out var hit)) return hit;
-        string pairFrom = from, pairTo = to;
+        string pairFrom = from, pairTo = to, service = ServiceKey();
+        string? result;
+        try
+        {
+            result = settings.TranslationService switch
+            {
+                TranslationServices.DeepL => await DeepLAsync(text, pairFrom, pairTo),
+                TranslationServices.DeepSeek => await ChatAsync(text, pairFrom, pairTo, "https://api.deepseek.com", addV1: false, settings.DeepSeekKey, settings.DeepSeekModel, "DeepSeek"),
+                TranslationServices.Ollama => await ChatAsync(text, pairFrom, pairTo, settings.OllamaUrl, addV1: true, "", settings.OllamaModel, "Ollama"),
+                TranslationServices.OpenAi => await ChatAsync(text, pairFrom, pairTo, settings.AiUrl, addV1: false, settings.AiKey, settings.AiModel, "AI"),
+                _ => await GoogleAsync(text, pairFrom, pairTo),
+            };
+        }
+        catch (ServiceException e)
+        {
+            LastError = e.Message;
+            Log.Write($"translation error ({settings.TranslationService}): {e.Message}");
+            return null;
+        }
+        catch (Exception e)
+        {
+            LastError = e is TaskCanceledException ? L.S("The translation service did not answer in time.", "Çeviri servisi zamanında yanıt vermedi.") : e.Message;
+            Log.Write($"translation error ({settings.TranslationService}): {e.Message}");
+            return null;
+        }
+        // The language pair or the service may have been changed while the request was running.
+        if (result == null || pairFrom != from || pairTo != to || service != ServiceKey()) return null;
+        LastError = "";
+        if (cache.Count > 5000) cache.Clear();
+        cache[text] = result;
+        return result;
+    }
+
+    sealed class ServiceException(string message) : Exception(message);
+
+    async Task<string?> DeepLAsync(string text, string pairFrom, string pairTo)
+    {
+        var key = settings.DeepLKey;
+        if (key.Length == 0) throw new ServiceException(L.S("Enter your DeepL API key.", "DeepL API anahtarınızı girin."));
+        using var req = new HttpRequestMessage(HttpMethod.Post, TranslationServices.DeepLEndpoint(key))
+        {
+            Content = new StringContent(TranslationServices.DeepLBody(text, pairFrom, pairTo), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.TryAddWithoutValidation("Authorization", "DeepL-Auth-Key " + key);
+        using var res = await Http.SendAsync(req);
+        var body = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode)
+            throw new ServiceException((int)res.StatusCode switch
+            {
+                401 or 403 => L.S("DeepL rejected the API key.", "DeepL API anahtarını kabul etmedi."),
+                456 => L.S("The DeepL character quota is used up for this month.", "DeepL aylık karakter kotası doldu."),
+                _ => $"DeepL: HTTP {(int)res.StatusCode} {TranslationServices.ErrorMessage(body)}",
+            });
+        return TranslationServices.ParseDeepL(body) ?? throw new ServiceException(L.S("DeepL sent an empty answer.", "DeepL boş yanıt verdi."));
+    }
+
+    async Task<string?> ChatAsync(string text, string pairFrom, string pairTo, string baseUrl, bool addV1, string key, string model, string name)
+    {
+        if (name != "Ollama" && key.Length == 0) throw new ServiceException(L.S($"Enter your {name} API key.", $"{name} API anahtarınızı girin."));
+        if (model.Length == 0) throw new ServiceException(L.S($"Choose a {name} model.", $"Bir {name} modeli seçin."));
+        using var req = new HttpRequestMessage(HttpMethod.Post, TranslationServices.ChatEndpoint(baseUrl, addV1))
+        {
+            Content = new StringContent(TranslationServices.ChatBody(model, pairFrom, pairTo, text), Encoding.UTF8, "application/json"),
+        };
+        if (key.Length > 0) req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+        HttpResponseMessage res;
+        try { res = await AiHttp.SendAsync(req); }
+        catch (HttpRequestException) when (name == "Ollama")
+        {
+            throw new ServiceException(L.S("Ollama is not running. Start Ollama and try again.", "Ollama çalışmıyor. Ollama'yı başlatıp yeniden deneyin."));
+        }
+        using (res)
+        {
+            var body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+                throw new ServiceException((int)res.StatusCode switch
+                {
+                    401 or 403 => L.S($"{name} rejected the API key.", $"{name} API anahtarını kabul etmedi."),
+                    402 => L.S($"{name}: the account has no balance left.", $"{name}: hesapta bakiye kalmadı."),
+                    404 when name == "Ollama" => L.S($"Ollama has no model named \"{model}\". Install it with: ollama pull {model}", $"Ollama'da \"{model}\" adlı model yok. Kurmak için: ollama pull {model}"),
+                    429 => L.S($"{name}: too many requests, slow down or check your plan.", $"{name}: çok fazla istek; biraz bekleyin ya da planınızı kontrol edin."),
+                    _ => $"{name}: HTTP {(int)res.StatusCode} {TranslationServices.ErrorMessage(body)}",
+                });
+            return TranslationServices.ParseChat(body) ?? throw new ServiceException(L.S($"{name} sent an empty answer.", $"{name} boş yanıt verdi."));
+        }
+    }
+
+    // Models installed in Ollama, for the model list in the window. Empty when Ollama is not running.
+    public static async Task<List<string>> OllamaModelsAsync(string baseUrl)
+    {
+        try
+        {
+            var json = await Http.GetStringAsync(baseUrl.Trim().TrimEnd('/') + "/api/tags");
+            return TranslationServices.ParseOllamaModels(json);
+        }
+        catch { return []; }
+    }
+
+    async Task<string?> GoogleAsync(string text, string pairFrom, string pairTo)
+    {
         var q = Uri.EscapeDataString(text);
         var sl = Uri.EscapeDataString(pairFrom);
         var tl = Uri.EscapeDataString(pairTo);
@@ -362,10 +506,6 @@ sealed class Translator
                 var (result, detected) = Parse(json);
                 if (string.IsNullOrWhiteSpace(result)) continue;
                 if (detected != null && pairFrom == "auto") Log.Write($"detected language: {detected}");
-                // The language pair may have been changed while the request was running.
-                if (pairFrom != from || pairTo != to) return null;
-                if (cache.Count > 5000) cache.Clear();
-                cache[text] = result;
                 return result;
             }
             catch (Exception e)
@@ -373,7 +513,7 @@ sealed class Translator
                 Log.Write($"translation error ({new Uri(url).Host}): {e.Message}");
             }
         }
-        return null;
+        throw new ServiceException(L.S("Google Translate could not be reached. Check your internet connection.", "Google Çeviri'ye ulaşılamadı. İnternet bağlantınızı kontrol edin."));
     }
 
     // Known response shapes:
@@ -576,7 +716,7 @@ static class OverlayRenderer
     }
 }
 
-enum PreviewState { Off, Paused, NoTarget, NoOcr, NoText, Reading, Text }
+enum PreviewState { Off, Paused, NoTarget, NoOcr, NoText, Reading, Text, Failed }
 
 // What the overlay saw on its last tick; sent to the settings window for the live preview.
 sealed record PreviewFrame(PreviewState State, Bitmap? Image, string Ocr, string Translation, string Target);
@@ -626,7 +766,7 @@ sealed class Overlay : Form
     {
         this.settings = settings;
         reader = new SubtitleReader(settings);
-        translator = new Translator(settings.SourceLanguage, settings.TargetLanguage);
+        translator = new Translator(settings);
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -681,6 +821,19 @@ sealed class Overlay : Form
         if (notify) Tray.Notify(L.S($"Translating {LanguagePair}", $"Çeviri: {LanguagePair}"));
         StateChanged?.Invoke();
     }
+
+    // The translation service or its settings changed: forget cached lines and what is on screen.
+    public void ServiceChanged()
+    {
+        translator.ServiceChanged();
+        languageGeneration++;
+        shownSource = "";
+        boxText = "";
+        Hide();
+        StateChanged?.Invoke();
+    }
+
+    public string TranslationError => translator.LastError;
 
     public void SetTarget(string target, bool notify = true) => SetLanguages(settings.SourceLanguage, target, notify);
     public void SetSource(string source, bool notify = true) => SetLanguages(source, settings.TargetLanguage, notify);
@@ -939,7 +1092,7 @@ sealed class Overlay : Form
             var translated = await translator.TranslateAsync(text);
             if (string.IsNullOrWhiteSpace(translated) || generation != languageGeneration)
             {
-                Emit(PreviewState.Reading, image, text);
+                Emit(generation == languageGeneration && translator.LastError.Length > 0 ? PreviewState.Failed : PreviewState.Reading, image, text);
                 return;
             }
             Log.Write($"-> : {translated}");
@@ -1082,7 +1235,7 @@ static class RegionFrame
 
 static class Tray
 {
-    public const string AppName = "Game Subtitle Translator";
+    public const string AppName = "SubTranslator";
     public const string AuthorUrl = "https://mcozcan.com";
     public static NotifyIcon? Icon;
     public enum NoticeKind { Info, Update }
@@ -1110,7 +1263,7 @@ static class SelfTest
     {
         var sb = new StringBuilder();
         var reader = new SubtitleReader(settings);
-        var translator = new Translator(settings.SourceLanguage, settings.TargetLanguage);
+        var translator = new Translator(settings);
         sb.AppendLine($"OCR language : {reader.LanguageTag ?? "NONE (install a Windows OCR language)"}");
         sb.AppendLine($"Translation  : {Languages.Pair(settings.SourceLanguage, settings.TargetLanguage)}");
         sb.AppendLine();
@@ -1354,7 +1507,7 @@ static class Program
             menu.Items.Add(upd);
             menu.Items.Add(new ToolStripSeparator());
         }
-        var open = new ToolStripMenuItem(L.S("Open Game Subtitle Translator", "Game Subtitle Translator'ı aç"), null, (_, _) => ShowWindow());
+        var open = new ToolStripMenuItem(L.S("Open SubTranslator", "SubTranslator'ı aç"), null, (_, _) => ShowWindow());
         open.Font = new Font(menu.Font, FontStyle.Bold);
         menu.Items.Add(open);
         menu.Items.Add(new ToolStripSeparator());

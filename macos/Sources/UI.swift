@@ -201,11 +201,6 @@ struct FooterView: View {
             CreditLink()
             Text("·").foregroundStyle(Theme.faint)
             Link("GitHub", destination: repoURL).foregroundStyle(Theme.accent)
-            Text("·").foregroundStyle(Theme.faint)
-            Link(destination: windowsURL) {
-                Label(L("Windows version"), systemImage: "pc").labelStyle(.titleAndIcon)
-            }
-            .foregroundStyle(Theme.accent)
             Spacer()
             if let status = updateStatus {
                 Text(status).foregroundStyle(Theme.dim).lineLimit(1)
@@ -333,6 +328,155 @@ struct LanguagesCard: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+    }
+}
+
+/// State of the "Translation service" card (no @State in this toolchain).
+@MainActor
+final class ServiceUIState: ObservableObject {
+    static let shared = ServiceUIState()
+    @Published var ollamaModels: [String] = []
+    @Published var testing = false
+    @Published var testResult = ""
+    @Published var testOK = false
+}
+
+struct ServiceCard: View {
+    @ObservedObject var s = Settings.shared
+    @ObservedObject var ui = ServiceUIState.shared
+
+    var body: some View {
+        Card("character.bubble", L("Translation service")) {
+            serviceMenu
+            switch s.translationService {
+            case .google:
+                EmptyView()
+            case .deepl:
+                secret(L("DeepL API key"), $s.deeplKey)
+            case .deepseek:
+                secret(L("DeepSeek API key"), $s.deepseekKey)
+                plain(L("Model"), $s.deepseekModel)
+            case .ollama:
+                plain(L("Ollama address"), $s.ollamaURL)
+                VStack(alignment: .leading, spacing: 6) {
+                    FieldLabel(text: L("Model"))
+                    HStack(spacing: 8) {
+                        ollamaModelMenu
+                        Button { Task { await loadModels() } } label: { Image(systemName: "arrow.clockwise") }
+                            .buttonStyle(.plain).foregroundStyle(Theme.text)
+                            .help(L("Look for installed Ollama models"))
+                    }
+                }
+            case .openai:
+                plain(L("Server address"), $s.aiURL)
+                secret(L("API key (optional for local servers)"), $s.aiKey)
+                plain(L("Model"), $s.aiModel)
+            }
+            Text(hint).font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            if s.translationService != .google {
+                Button(ui.testing ? L("Testing…") : L("Test the service")) { Task { await test() } }
+                    .buttonStyle(AccentButtonStyle(filled: false)).disabled(ui.testing)
+                if !ui.testResult.isEmpty {
+                    Text(ui.testResult).font(.system(size: 12)).foregroundStyle(ui.testOK ? Theme.green : Theme.warn)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+            }
+        }
+        .onChange(of: s.translationService) { _ in
+            ui.testResult = ""
+            if s.translationService == .ollama { Task { await loadModels() } }
+        }
+        .onAppear { if s.translationService == .ollama && ui.ollamaModels.isEmpty { Task { await loadModels() } } }
+    }
+
+    private var hint: String {
+        switch s.translationService {
+        case .google: return L("No account or key needed. Fast, but the quality is plain machine translation.")
+        case .deepl: return L("Free and Pro keys both work (get one at deepl.com/pro-api). The free plan allows 500,000 characters a month.")
+        case .deepseek: return L("AI translation with DeepSeek. Get a key at platform.deepseek.com. Model: deepseek-chat.")
+        case .ollama: return L("Runs on your own computer, free and offline. Install Ollama, then for example: ollama pull qwen2.5:7b")
+        case .openai: return L("Works with OpenAI, OpenRouter, Groq, LM Studio and any server with an OpenAI-style API.")
+        }
+    }
+
+    private var serviceMenu: some View {
+        Menu {
+            ForEach(TranslationService.allCases, id: \.self) { svc in
+                Button(svc.displayName) { s.translationService = svc }
+            }
+        } label: {
+            HStack {
+                Text(s.translationService.displayName).foregroundStyle(Theme.text)
+                Spacer()
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+    }
+
+    private var ollamaModelMenu: some View {
+        Menu {
+            if ui.ollamaModels.isEmpty {
+                Text(L("No models found — is Ollama running?"))
+            } else {
+                ForEach(ui.ollamaModels, id: \.self) { m in Button(m) { s.ollamaModel = m } }
+            }
+        } label: {
+            HStack {
+                Text(s.ollamaModel.isEmpty ? L("Choose a model") : s.ollamaModel).foregroundStyle(Theme.text).lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+    }
+
+    private func plain(_ title: String, _ binding: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            FieldLabel(text: title)
+            TextField("", text: binding).textFieldStyle(.roundedBorder).disableAutocorrection(true)
+        }
+    }
+
+    private func secret(_ title: String, _ binding: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            FieldLabel(text: title)
+            SecureField("", text: binding).textFieldStyle(.roundedBorder)
+        }
+    }
+
+    private func loadModels() async {
+        let found = await TranslationLogic.ollamaModels(baseURL: s.ollamaURL)
+        ui.ollamaModels = found
+        if s.ollamaModel.isEmpty, let first = found.first { s.ollamaModel = first }
+    }
+
+    private func test() async {
+        ui.testing = true
+        ui.testResult = L("Testing…")
+        ui.testOK = false
+        let target = Languages.isAuto(s.targetLanguage) || s.targetLanguage.lowercased() == "en" ? "tr" : s.targetLanguage
+        do {
+            let result = try await TranslationLogic.translate("Meet me at the old train station at midnight.",
+                                                              from: "en", to: target, config: s.serviceConfig)
+            ui.testOK = true
+            ui.testResult = "✓ " + result
+        } catch let e as ServiceError {
+            ui.testResult = e.message
+        } catch {
+            ui.testResult = error.localizedDescription
+        }
+        ui.testing = false
     }
 }
 
@@ -477,7 +621,8 @@ struct PreviewCard: View {
     }
 
     private var statusDetail: String {
-        var parts = [engine.status.text]
+        var parts = [engine.status == .translationFailed && !engine.translationError.isEmpty
+                     ? engine.translationError : engine.status.text]
         if !engine.targetName.isEmpty, engine.status != .noTarget {
             parts.append(engine.targetName)
             if engine.targetSize != .zero { parts.append("\(Int(engine.targetSize.width))×\(Int(engine.targetSize.height))") }
@@ -609,7 +754,7 @@ struct PermissionBanner: View {
                 Image(systemName: "rectangle.dashed.badge.record").font(.system(size: 18)).foregroundStyle(Theme.warn)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Allow Screen Recording")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
-                    Text(L("Subtitle Translator needs it to read the subtitle area. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app."))
+                    Text(L("SubTranslator needs it to read the subtitle area. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app."))
                         .font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
@@ -634,7 +779,7 @@ struct MainView: View {
                 VStack(spacing: 0) {
                     PermissionBanner().padding(.top, 14)
                     HStack(alignment: .top, spacing: 16) {
-                        VStack(spacing: 16) { LanguagesCard(); TargetCard(); HotkeysCard() }
+                        VStack(spacing: 16) { LanguagesCard(); ServiceCard(); TargetCard(); HotkeysCard() }
                         VStack(spacing: 16) { PreviewCard(); RegionCard() }
                         VStack(spacing: 16) { BoxCard(); SpeedCard() }
                     }

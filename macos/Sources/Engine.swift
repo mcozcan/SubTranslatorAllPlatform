@@ -72,11 +72,48 @@ enum SubtitleReader {
 actor Translator {
     private var cache: [String: String] = [:]
     private var pairKey = ""
+    /// Why the last translation failed (empty after a success).
+    private(set) var lastError = ""
 
-    func translate(_ text: String, from: String, to: String) async -> String? {
-        let key = from + ">" + to
-        if key != pairKey { cache.removeAll(); pairKey = key }
+    /// Translates with the chosen service. A new language pair or new service settings clear the cache.
+    func translate(_ text: String, from: String, to: String, config: ServiceConfig) async -> String? {
+        let key = from + ">" + to + "|" + Self.fingerprint(config)
+        if key != pairKey { cache.removeAll(); pairKey = key; lastError = "" }
         if let hit = cache[text] { return hit }
+        let result: String?
+        if config.service == .google {
+            result = await google(text, from: from, to: to)
+            if result == nil { lastError = L("Translation failed. Check your internet connection.") }
+        } else {
+            do {
+                result = try await TranslationLogic.translate(text, from: from, to: to, config: config)
+            } catch let e as ServiceError {
+                lastError = e.message
+                return nil
+            } catch {
+                lastError = error.localizedDescription
+                return nil
+            }
+        }
+        // The pair or the service may have been changed while the request was running.
+        guard let result, !result.isEmpty, key == pairKey else { return nil }
+        lastError = ""
+        if cache.count > 5000 { cache.removeAll() }
+        cache[text] = result
+        return result
+    }
+
+    private static func fingerprint(_ c: ServiceConfig) -> String {
+        switch c.service {
+        case .google: return "google"
+        case .deepl: return "deepl|" + c.deeplKey
+        case .deepseek: return "deepseek|" + c.deepseekKey + "|" + c.deepseekModel
+        case .ollama: return "ollama|" + c.ollamaURL + "|" + c.ollamaModel
+        case .openai: return "openai|" + c.aiURL + "|" + c.aiKey + "|" + c.aiModel
+        }
+    }
+
+    private func google(_ text: String, from: String, to: String) async -> String? {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         guard let q = text.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
         let sl = Languages.isAuto(from) ? "auto" : from, tl = to
@@ -91,8 +128,6 @@ actor Translator {
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   let result = Self.parse(data), !result.isEmpty else { continue }
-            if cache.count > 5000 { cache.removeAll() }
-            cache[text] = result
             return result
         }
         return nil
@@ -157,6 +192,8 @@ final class Engine: ObservableObject {
     @Published var showMask = false
     @Published private(set) var readText = ""
     @Published private(set) var translation = ""
+    /// The real reason the last translation failed (shown instead of the generic message).
+    @Published private(set) var translationError = ""
     @Published private(set) var targetName = ""
     @Published private(set) var targetSize = CGSize.zero
     @Published private(set) var apps: [TargetApp] = []
@@ -215,6 +252,7 @@ final class Engine: ObservableObject {
     /// Forget what is shown so the next stable line is translated into the new language.
     func languagesChanged() {
         generation += 1
+        translationError = ""
         shownSource = ""
         stableCandidate = ""; stableCount = 0
         Overlay.shared.hide()
@@ -347,9 +385,15 @@ final class Engine: ObservableObject {
         guard stableCount >= 2 else { status = .reading; return }
 
         let gen = generation
-        let translated = await translator.translate(text, from: settings.sourceLanguage, to: settings.targetLanguage)
+        let translated = await translator.translate(text, from: settings.sourceLanguage, to: settings.targetLanguage,
+                                                   config: settings.serviceConfig)
         guard gen == generation else { return }
-        guard let translated, !translated.isEmpty else { status = .translationFailed; return }
+        guard let translated, !translated.isEmpty else {
+            translationError = await translator.lastError
+            status = .translationFailed
+            return
+        }
+        translationError = ""
         shownSource = text
         translation = translated
         status = .translated

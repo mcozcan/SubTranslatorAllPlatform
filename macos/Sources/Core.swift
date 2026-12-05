@@ -2,10 +2,11 @@
 import SwiftUI
 import AppKit
 
-let appName = "Subtitle Translator"
+let appName = "SubTranslator"
 let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-let repoURL = URL(string: "https://github.com/mcozcan/subtitle-translator-mac")!
-let windowsURL = URL(string: "https://github.com/mcozcan/game-subtitle-translator")!
+/// One repository holds the Windows, macOS and Linux versions and their releases. Change the name here only.
+let repoSlug = "mcozcan/SubTranslatorAllPlatform"
+let repoURL = URL(string: "https://github.com/\(repoSlug)")!
 let creditName = "mcozcan.com"
 let creditURL = URL(string: "https://mcozcan.com")!
 /// DEMO=1 fills the preview with a sample subtitle, for README screenshots.
@@ -121,6 +122,22 @@ final class Settings: ObservableObject {
         }
     }
     @Published var autoUpdate: Bool { didSet { d.set(autoUpdate, forKey: "update.auto") } }
+
+    // Translation service and its settings. Any change resets the cache and what is on screen.
+    @Published var translationService: TranslationService { didSet { d.set(translationService.rawValue, forKey: "translation.service"); Engine.shared.languagesChanged() } }
+    @Published var deeplKey: String { didSet { d.set(deeplKey, forKey: "translation.deeplKey"); Engine.shared.languagesChanged() } }
+    @Published var deepseekKey: String { didSet { d.set(deepseekKey, forKey: "translation.deepseekKey"); Engine.shared.languagesChanged() } }
+    @Published var deepseekModel: String { didSet { d.set(deepseekModel, forKey: "translation.deepseekModel"); Engine.shared.languagesChanged() } }
+    @Published var ollamaURL: String { didSet { d.set(ollamaURL, forKey: "translation.ollamaURL"); Engine.shared.languagesChanged() } }
+    @Published var ollamaModel: String { didSet { d.set(ollamaModel, forKey: "translation.ollamaModel"); Engine.shared.languagesChanged() } }
+    @Published var aiURL: String { didSet { d.set(aiURL, forKey: "translation.aiURL"); Engine.shared.languagesChanged() } }
+    @Published var aiKey: String { didSet { d.set(aiKey, forKey: "translation.aiKey"); Engine.shared.languagesChanged() } }
+    @Published var aiModel: String { didSet { d.set(aiModel, forKey: "translation.aiModel"); Engine.shared.languagesChanged() } }
+
+    var serviceConfig: ServiceConfig {
+        ServiceConfig(service: translationService, deeplKey: deeplKey, deepseekKey: deepseekKey, deepseekModel: deepseekModel,
+                      ollamaURL: ollamaURL, ollamaModel: ollamaModel, aiURL: aiURL, aiKey: aiKey, aiModel: aiModel)
+    }
     @Published var showFrame = false
 
     static let defaultRegion = (left: 0.12, top: 0.76, width: 0.76, height: 0.20)
@@ -148,6 +165,15 @@ final class Settings: ObservableObject {
         targetApp = d.string(forKey: "target.app") ?? ""
         uiLanguage = d.string(forKey: "ui.language") ?? ""
         autoUpdate = d.bool(forKey: "update.auto")
+        translationService = TranslationService(rawValue: d.string(forKey: "translation.service") ?? "") ?? .google
+        deeplKey = d.string(forKey: "translation.deeplKey") ?? ""
+        deepseekKey = d.string(forKey: "translation.deepseekKey") ?? ""
+        deepseekModel = d.string(forKey: "translation.deepseekModel") ?? TranslationService.defaultDeepSeekModel
+        ollamaURL = d.string(forKey: "translation.ollamaURL") ?? TranslationService.defaultOllamaURL
+        ollamaModel = d.string(forKey: "translation.ollamaModel") ?? ""
+        aiURL = d.string(forKey: "translation.aiURL") ?? TranslationService.defaultAIURL
+        aiKey = d.string(forKey: "translation.aiKey") ?? ""
+        aiModel = d.string(forKey: "translation.aiModel") ?? TranslationService.defaultAIModel
     }
 
     var region: CGRect {

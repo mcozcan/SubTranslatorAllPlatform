@@ -85,16 +85,32 @@ static class Updater
         }
     }
 
-    // Start-up check: at most once a day, in the background, silent on failure.
+    // Start-up check (a few seconds after launch), then every 6 hours. Silent on failure.
+    // At start-up a newer version is installed by itself when AutoInstallUpdates is on (nothing is
+    // playing yet); later checks only offer it, so the program never restarts in the middle of a video.
     public static async Task AutoCheckAsync(Settings settings)
     {
-        if (!UpdateLogic.ShouldAutoCheck(settings.CheckForUpdates, settings.LastUpdateCheck, DateTime.UtcNow)) return;
+        if (!settings.CheckForUpdates) return;
         await Task.Delay(TimeSpan.FromSeconds(8));
-        settings.LastUpdateCheck = DateTime.UtcNow;
-        settings.Save();
-        if (await CheckAsync() == CheckOutcome.UpdateAvailable && Available is { } r)
-            Tray.Notify(L.S($"Version {r.VersionText} is available. Click here or open the window to update.",
-                            $"Sürüm {r.VersionText} yayınlandı. Güncellemek için buraya tıklayın ya da pencereyi açın."), Tray.NoticeKind.Update);
+        bool first = true;
+        while (settings.CheckForUpdates)
+        {
+            settings.LastUpdateCheck = DateTime.UtcNow;
+            settings.Save();
+            if (await CheckAsync() == CheckOutcome.UpdateAvailable && Available is { } r)
+            {
+                if (first && settings.AutoInstallUpdates && CanWrite(InstallDir))
+                {
+                    Log.Write($"update: installing {r.VersionText} automatically");
+                    await UpdateAsync(null);
+                }
+                else
+                    Tray.Notify(L.S($"Version {r.VersionText} is available. Click here or open the window to update.",
+                                    $"Sürüm {r.VersionText} yayınlandı. Güncellemek için buraya tıklayın ya da pencereyi açın."), Tray.NoticeKind.Update);
+            }
+            first = false;
+            await Task.Delay(TimeSpan.FromHours(6));
+        }
     }
 
     public static string InstallDir => AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);

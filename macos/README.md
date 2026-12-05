@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icon_256.png" alt="Subtitle Translator for Mac" width="128">
+  <img src="assets/icon_256.png" alt="SubTranslator for Mac" width="128">
 </p>
 
-<h1 align="center">Subtitle Translator for Mac</h1>
+<h1 align="center">SubTranslator for Mac</h1>
 
 <p align="center">
   <b>Live on-screen subtitle translation for macOS: series, movies, YouTube, games.</b><br>
@@ -10,19 +10,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mcozcan/subtitle-translator-mac/releases/latest/download/SubtitleTranslator.dmg"><img src="https://img.shields.io/badge/Download-SubtitleTranslator.dmg-7C83FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download Subtitle Translator for Mac"></a>
+  <a href="https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20.dmg-7C83FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download SubTranslator for Mac"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/mcozcan/subtitle-translator-mac/releases"><img src="https://img.shields.io/github/downloads/mcozcan/subtitle-translator-mac/total?label=downloads&color=7C83FF" alt="Downloads"></a>
-  <a href="https://github.com/mcozcan/subtitle-translator-mac/releases/latest"><img src="https://img.shields.io/github/v/release/mcozcan/subtitle-translator-mac?label=version" alt="Latest version"></a>
+  <a href="https://github.com/mcozcan/SubTranslatorAllPlatform/releases"><img src="https://img.shields.io/github/downloads/mcozcan/SubTranslatorAllPlatform/total?label=downloads&color=7C83FF" alt="Downloads"></a>
+  <a href="https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest"><img src="https://img.shields.io/github/v/release/mcozcan/SubTranslatorAllPlatform?label=version" alt="Latest version"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-0b1020?logo=apple&logoColor=white" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-7C83FF" alt="Universal">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
 </p>
 
 <p align="center">
-  🪟 <b>On Windows?</b> Use <a href="https://github.com/mcozcan/game-subtitle-translator">Subtitle Translator for Windows (Game Subtitle Translator)</a>.<br>
+  🪟 <b>On Windows?</b> Use <a href="https://github.com/mcozcan/SubTranslatorAllPlatform">SubTranslator for Windows</a>, or <a href="https://github.com/mcozcan/SubTranslatorAllPlatform/tree/main/linux">Linux</a>.<br>
   🇹🇷 <a href="#türkçe">Türkçe açıklama aşağıda</a>
 </p>
 
@@ -42,11 +42,11 @@ Made by [mcozcan.com](https://mcozcan.com)
 
 ## Install
 
-1. [Download SubtitleTranslator.dmg](https://github.com/mcozcan/subtitle-translator-mac/releases/latest/download/SubtitleTranslator.dmg), open it and drag **Subtitle Translator** into **Applications**.
+1. [Download the .dmg](https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest), open it and drag **SubTranslator** into **Applications**.
 2. Open it from Applications. The first time, macOS says it cannot verify the app, because it is not notarized by Apple yet. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 3. Allow **Screen Recording** when asked (or in **System Settings → Privacy & Security → Screen & System Audio Recording**), then reopen the app. It needs this to read the subtitle area.
 
-Prefer Terminal? This replaces step 2: `xattr -dr com.apple.quarantine "/Applications/Subtitle Translator.app"`
+Prefer Terminal? This replaces step 2: `xattr -dr com.apple.quarantine "/Applications/SubTranslator.app"`
 
 Seeing **“Apple could not verify…”** or **“is damaged”**? See [the fix below](#apple-could-not-verify-warning).
 
@@ -54,24 +54,24 @@ Requires macOS 14 Sonoma or later. Works on Apple Silicon and Intel Macs.
 
 ## “Apple could not verify…” warning
 
-The first time you open Subtitle Translator, macOS may say:
+The first time you open SubTranslator, macOS may say:
 
-> **“Subtitle Translator” Not Opened.** Apple could not verify “Subtitle Translator” is free of malware that may harm your Mac or compromise your privacy.
+> **“SubTranslator” Not Opened.** Apple could not verify “SubTranslator” is free of malware that may harm your Mac or compromise your privacy.
 
-or, on some Macs, that **“Subtitle Translator” is damaged and can't be opened**.
+or, on some Macs, that **“SubTranslator” is damaged and can't be opened**.
 
-This does **not** mean the app is harmful. macOS shows it for every app that is not notarized by Apple (notarization needs a paid Apple Developer account). Subtitle Translator is open source: you can read every line here, or build it yourself (see *Build from source*).
+This does **not** mean the app is harmful. macOS shows it for every app that is not notarized by Apple (notarization needs a paid Apple Developer account). SubTranslator is open source: you can read every line here, or build it yourself (see *Build from source*).
 
 **Fix it once, either way:**
 
 1. Click **Done** (not *Move to Trash*).
-2. Open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to Subtitle Translator. The button shows up for about an hour after you tried to open the app.
+2. Open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to SubTranslator. The button shows up for about an hour after you tried to open the app.
 3. Enter your password and click **Open Anyway** again.
 
 **Or in Terminal** (also fixes the *damaged* message):
 
 ```sh
-xattr -dr com.apple.quarantine "/Applications/Subtitle Translator.app"
+xattr -dr com.apple.quarantine "/Applications/SubTranslator.app"
 ```
 
 After that the app opens normally, and updates keep working without the warning.
@@ -108,12 +108,12 @@ The menu bar icon has the same actions, plus the language menus, **Pick region**
 ## Build from source
 
 ```sh
-git clone https://github.com/mcozcan/subtitle-translator-mac.git
+git clone https://github.com/mcozcan/SubTranslatorAllPlatform.git
 cd subtitle-translator-mac
 ./build.sh --dmg
 ```
 
-Plain `swiftc`, no Xcode project. `SELFTEST=1 "build/Subtitle Translator.app/Contents/MacOS/SubtitleTranslator"` draws three sample subtitles, reads and translates them, and exits with 0 when all pass.
+Plain `swiftc`, no Xcode project. `SELFTEST=1 "build/SubTranslator.app/Contents/MacOS/SubtitleTranslator"` draws three sample subtitles, reads and translates them, and exits with 0 when all pass.
 
 Releases are signed with one fixed certificate (see `scripts/signing-keychain.sh`), so macOS keeps the Screen Recording permission across updates.
 
@@ -129,7 +129,7 @@ Releases are signed with one fixed certificate (see `scripts/signing-keychain.sh
 
 **Mac için canlı altyazı çevirmeni: dizi, film, YouTube, oyun.** Ekrandaki altyazıyı okur, kendi dilinize çevirir ve çeviriyi izlerken ya da oynarken altyazının üzerinde gösterir.
 
-🪟 **Windows kullanıyorsanız:** [Windows sürümü (Game Subtitle Translator)](https://github.com/mcozcan/game-subtitle-translator)
+🪟 **Windows kullanıyorsanız:** [Windows sürümü (SubTranslator)](https://github.com/mcozcan/SubTranslatorAllPlatform)
 
 ![Türkçe arayüz](docs/screenshots/main-window-tr.png)
 
@@ -147,7 +147,7 @@ Releases are signed with one fixed certificate (see `scripts/signing-keychain.sh
 
 ## Kurulum
 
-1. [SubtitleTranslator.dmg dosyasını indirin](https://github.com/mcozcan/subtitle-translator-mac/releases/latest/download/SubtitleTranslator.dmg), açın ve **Subtitle Translator**'ı **Applications** klasörüne sürükleyin.
+1. [SubtitleTranslator.dmg dosyasını indirin](https://github.com/mcozcan/SubTranslatorAllPlatform/releases/latest), açın ve **SubTranslator**'ı **Applications** klasörüne sürükleyin.
 2. Applications'tan açın. İlk açılışta macOS uygulamayı doğrulayamadığını söyler, çünkü henüz Apple tarafından onaylanmadı. **Bitti**'ye tıklayın, **Sistem Ayarları → Gizlilik ve Güvenlik**'i açın, aşağı kaydırın ve **Yine de Aç**'a tıklayın. Bunu bir kez yaparsınız.
 3. Sorulduğunda **Ekran Kaydı** iznini verin (ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı**), sonra uygulamayı yeniden açın. Altyazı alanını okumak için bu izin gerekir.
 
@@ -157,24 +157,24 @@ macOS 14 Sonoma veya sonrası gerekir. Apple Silicon ve Intel Mac'lerde çalış
 
 ## “Apple doğrulayamadı…” uyarısı
 
-Subtitle Translator'ı ilk açtığınızda macOS şuna benzer bir uyarı gösterebilir:
+SubTranslator'ı ilk açtığınızda macOS şuna benzer bir uyarı gösterebilir:
 
-> **“Subtitle Translator” açılmadı.** Apple, “Subtitle Translator” uygulamasının Mac'inize zarar verebilecek veya gizliliğinizi tehlikeye atabilecek kötü amaçlı yazılım içermediğini doğrulayamadı.
+> **“SubTranslator” açılmadı.** Apple, “SubTranslator” uygulamasının Mac'inize zarar verebilecek veya gizliliğinizi tehlikeye atabilecek kötü amaçlı yazılım içermediğini doğrulayamadı.
 
-ya da bazı Mac'lerde **“Subtitle Translator” hasarlı ve açılamıyor** der.
+ya da bazı Mac'lerde **“SubTranslator” hasarlı ve açılamıyor** der.
 
-Bu, uygulamanın zararlı olduğu anlamına **gelmez**. macOS bu uyarıyı Apple tarafından onaylanmamış (notarize edilmemiş) her uygulamada gösterir; onay ücretli Apple Developer hesabı ister. Subtitle Translator açık kaynaklıdır: kodun her satırını burada okuyabilir ya da kendiniz derleyebilirsiniz.
+Bu, uygulamanın zararlı olduğu anlamına **gelmez**. macOS bu uyarıyı Apple tarafından onaylanmamış (notarize edilmemiş) her uygulamada gösterir; onay ücretli Apple Developer hesabı ister. SubTranslator açık kaynaklıdır: kodun her satırını burada okuyabilir ya da kendiniz derleyebilirsiniz.
 
 **Bir kez çözmeniz yeterli:**
 
 1. **Bitti**'ye tıklayın (*Çöp Kutusu'na Taşı*'ya değil).
-2. **Sistem Ayarları → Gizlilik ve Güvenlik**'i açın, **Güvenlik** bölümüne kaydırın ve Subtitle Translator'ın yanındaki **Yine de Aç**'a tıklayın. Düğme, uygulamayı açmayı denedikten sonra yaklaşık bir saat görünür.
+2. **Sistem Ayarları → Gizlilik ve Güvenlik**'i açın, **Güvenlik** bölümüne kaydırın ve SubTranslator'ın yanındaki **Yine de Aç**'a tıklayın. Düğme, uygulamayı açmayı denedikten sonra yaklaşık bir saat görünür.
 3. Parolanızı girin ve yeniden **Yine de Aç**'a tıklayın.
 
 **Ya da Terminal'de** (*hasarlı* uyarısını da çözer):
 
 ```sh
-xattr -dr com.apple.quarantine "/Applications/Subtitle Translator.app"
+xattr -dr com.apple.quarantine "/Applications/SubTranslator.app"
 ```
 
 Bundan sonra uygulama normal açılır; güncellemeler de uyarı çıkmadan çalışır.

@@ -4,9 +4,9 @@ namespace GameSubtitleTranslator;
 
 // The main window: languages, target window, subtitle region, live preview and overlay tuning.
 // Every change applies immediately and is saved to settings.json. Closing it hides it to the tray.
-sealed class MainWindow : Form
+sealed partial class MainWindow : Form
 {
-    public const string RepoUrl = "https://github.com/mcozcan/game-subtitle-translator";
+    public const string RepoUrl = "https://github.com/mcozcan/SubTranslatorAllPlatform";
 
     readonly Overlay overlay;
     readonly Settings settings;
@@ -187,6 +187,8 @@ sealed class MainWindow : Form
 
         BuildHeader();
         BuildLanguages();
+        BuildService();
+        BuildUpdates();
         BuildTarget();
         BuildHotkeys();
         BuildPreview();
@@ -532,9 +534,9 @@ sealed class MainWindow : Form
     int ContentHeight()
     {
         int w = ColumnWidth;
-        int c0 = LayoutLanguages(w) + LayoutTarget(w) + LayoutHotkeys(w) + 2 * Gap;
-        int c1 = LayoutPreview(w) + LayoutRegion(w) + Gap;
-        int c2 = LayoutLook(w) + LayoutReading(w) + Gap;
+        int c0 = LayoutLanguages(w) + LayoutService(w) + LayoutTarget(w) + 2 * Gap;
+        int c1 = LayoutPreview(w) + LayoutRegion(w) + LayoutHotkeys(w) + 2 * Gap;
+        int c2 = LayoutLook(w) + LayoutReading(w) + LayoutUpdates(w) + 2 * Gap;
         return Math.Max(c0, Math.Max(c1, c2));
     }
 
@@ -557,9 +559,9 @@ sealed class MainWindow : Form
             }
         }
         body.SuspendLayout();
-        Column(0, (langCard, LayoutLanguages), (targetCard, LayoutTarget), (hotkeyCard, LayoutHotkeys));
-        Column(1, (previewCard, LayoutPreview), (regionCard, LayoutRegion));
-        Column(2, (lookCard, LayoutLook), (readCard, LayoutReading));
+        Column(0, (langCard, LayoutLanguages), (serviceCard, LayoutService), (targetCard, LayoutTarget));
+        Column(1, (previewCard, LayoutPreview), (regionCard, LayoutRegion), (hotkeyCard, LayoutHotkeys));
+        Column(2, (lookCard, LayoutLook), (readCard, LayoutReading), (updatesCard, LayoutUpdates));
         body.AutoScrollMargin = new Size(0, pad);
         body.ResumeLayout();
         foreach (Control c in body.Controls) c.Invalidate(true);
@@ -840,6 +842,7 @@ sealed class MainWindow : Form
         SyncHeader();
         SyncLanguages();
         SyncTarget();
+        SyncService();
         SyncRegion();
         SyncTuning();
         frameToggle.SetSilently(overlay.FrameShown);
@@ -934,7 +937,7 @@ sealed class MainWindow : Form
 
     void ApplyPreview(PreviewFrame f)
     {
-        bool showImage = f.State is PreviewState.NoText or PreviewState.Reading or PreviewState.Text;
+        bool showImage = f.State is PreviewState.NoText or PreviewState.Reading or PreviewState.Text or PreviewState.Failed;
         if (showImage && f.Image != null) previewBox.SetImage(f.Image);
         else
         {
@@ -953,7 +956,7 @@ sealed class MainWindow : Form
         previewBox.Invalidate();
         if (f.State != PreviewState.Reading || f.Ocr.Length > 0) ocrBlock.Text = f.State is PreviewState.NoText ? "" : f.Ocr;
         ocrBlock.Empty = f.State == PreviewState.NoText ? L.S("No subtitle text in the region", "Alanda altyazı yazısı yok") : "—";
-        trBlock.Text = f.State is PreviewState.Text ? f.Translation : f.State is PreviewState.Reading ? trBlock.Text : "";
+        trBlock.Text = f.State is PreviewState.Text ? f.Translation : f.State is PreviewState.Failed ? overlay.TranslationError : f.State is PreviewState.Reading ? trBlock.Text : "";
         ocrBlock.Invalidate();
         trBlock.Invalidate();
         string state = f.State switch
@@ -964,10 +967,11 @@ sealed class MainWindow : Form
             PreviewState.Off => L.S("Off", "Kapalı"),
             PreviewState.Paused => L.S("Paused", "Duraklatıldı"),
             PreviewState.NoOcr => L.S("No OCR language", "OCR dili yok"),
+            PreviewState.Failed => L.S("Translation failed", "Çeviri başarısız"),
             _ => L.S("No target window", "Hedef pencere yok"),
         };
         previewStatus.Text = f.Target.Length > 0 ? $"{state} · {f.Target}" : state;
-        previewStatus.Color = f.State is PreviewState.Text ? Theme.Good : f.State is PreviewState.NoOcr ? Theme.Warn : null;
+        previewStatus.Color = f.State is PreviewState.Text ? Theme.Good : f.State is PreviewState.NoOcr ? Theme.Warn : f.State is PreviewState.Failed ? Theme.Bad : null;
         previewStatus.Invalidate();
     }
 

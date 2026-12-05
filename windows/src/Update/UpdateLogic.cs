@@ -19,7 +19,7 @@ public sealed record ReleaseInfo(string Tag, string Name, string Notes, string H
 
 public static class UpdateLogic
 {
-    public const string Owner = "mcozcan", Repo = "game-subtitle-translator";
+    public const string Owner = "mcozcan", Repo = "SubTranslatorAllPlatform";
     public const string LatestReleaseApi = "https://api.github.com/repos/" + Owner + "/" + Repo + "/releases/latest";
     public const string ExeName = "GameSubtitleTranslator.exe";
 

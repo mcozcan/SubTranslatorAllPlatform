@@ -1,0 +1,6 @@
+# Python 3.10+ with Tkinter (apt: python3-tk). System tools: tesseract-ocr, xdotool (X11) or grim (Wayland).
+mss>=9.0           # screen copies on X11
+Pillow>=10.0       # image handling (apt: python3-pil.imagetk is needed for "Pick region")
+# Optional:
+# python-xlib      # click-through translation box on X11
+# pynput           # global hotkeys Ctrl+Alt+T / Ctrl+Alt+L

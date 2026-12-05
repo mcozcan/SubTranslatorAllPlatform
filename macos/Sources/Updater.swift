@@ -21,8 +21,8 @@ final class Updater: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
 
-    private let latestAPI = URL(string: "https://api.github.com/repos/mcozcan/subtitle-translator-mac/releases/latest")!
-    let releasePage = URL(string: "https://github.com/mcozcan/subtitle-translator-mac/releases/latest")!
+    private let latestAPI = URL(string: "https://api.github.com/repos/\(repoSlug)/releases/latest")!
+    let releasePage = URL(string: "https://github.com/\(repoSlug)/releases/latest")!
 
     var busy: Bool {
         switch phase {
@@ -152,7 +152,8 @@ final class Updater: ObservableObject {
     // MARK: - Install
 
     private func install(_ release: Release) async throws {
-        guard let dmg = release.assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") }) else {
+        guard let dmg = release.assets.first(where: { $0.name.lowercased().hasPrefix("subtitletranslator-") && $0.name.lowercased().hasSuffix(".dmg") })
+                ?? release.assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") }) else {
             throw UpdateError.noDMG
         }
         let target = Bundle.main.bundleURL

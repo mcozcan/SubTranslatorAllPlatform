@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds "Subtitle Translator.app" (universal: Apple Silicon + Intel).
-#   ./build.sh          -> build/Subtitle Translator.app
+# Builds "SubTranslator.app" (universal: Apple Silicon + Intel).
+#   ./build.sh          -> build/SubTranslator.app
 #   ./build.sh --dmg    -> also build/SubtitleTranslator-<version>.dmg
 #   ./build.sh --icon   -> regenerate assets/icon_1024.png from icon.swift first
 # Signing: SIGN_IDENTITY (and SIGN_KEYCHAIN) pick a certificate; default is an ad-hoc signature.
@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-NAME="Subtitle Translator"
+NAME="SubTranslator"
 EXEC="SubtitleTranslator"
 BUNDLE_ID="com.mcozcan.subtitletranslator"
 VERSION="1.0.0"

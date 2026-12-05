@@ -60,7 +60,7 @@ enum SelfTest {
         for (i, line) in samples.enumerated() {
             let image = SampleImages.subtitle(line, width: 1400, height: 220, seed: UInt64(i + 3))
             let read = SubtitleReader.read(image, threshold: Int(s.textBrightness), language: Languages.visionLanguage(s.sourceLanguage), keepMask: false)
-            let translated = await translator.translate(read.text, from: s.sourceLanguage, to: s.targetLanguage) ?? ""
+            let translated = await translator.translate(read.text, from: s.sourceLanguage, to: s.targetLanguage, config: s.serviceConfig) ?? ""
             let good = Engine.similar(read.text, line) && !translated.isEmpty
             if good { ok += 1 }
             print("[\(good ? "OK" : "FAIL")] read: \(read.text)\n       \(Languages.short(s.targetLanguage)): \(translated)")
@@ -105,7 +105,6 @@ struct MenuBarMenu: View {
         Button(L("Check for updates")) { updater.check() }
         Divider()
         Button(L("Made by %@", creditName)) { NSWorkspace.shared.open(creditURL) }
-        Button(L("Windows version")) { NSWorkspace.shared.open(windowsURL) }
         Divider()
         Button(L("Quit")) { NSApp.terminate(nil) }
     }

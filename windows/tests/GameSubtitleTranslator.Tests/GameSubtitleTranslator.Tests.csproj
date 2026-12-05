@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Update\UpdateLogic.cs" Link="UpdateLogic.cs" />
+    <Compile Include="..\..\src\Translation\TranslationLogic.cs" Link="TranslationLogic.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />

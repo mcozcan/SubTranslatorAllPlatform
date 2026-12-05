@@ -24,3 +24,8 @@ ayarlar.json
 
 # Local publish output
 out-next/
+
+# Local work
+linux/**/__pycache__/
+*.pyc
+macos/build/

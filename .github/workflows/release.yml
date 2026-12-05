@@ -1,0 +1,53 @@
+# Builds every platform when a tag like v2.0.0 is pushed and attaches all files to one release.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - run: dotnet test windows/tests/GameSubtitleTranslator.Tests
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          dotnet publish windows/src -c Release -o out/GameSubtitleTranslator
+          Copy-Item LICENSE, windows/README.md, windows/CHANGELOG.md out/GameSubtitleTranslator
+          Compress-Archive out/GameSubtitleTranslator/* "GameSubtitleTranslator-v$v-win-x64.zip"
+      - uses: softprops/action-gh-release@v2
+        with: { files: 'GameSubtitleTranslator-*-win-x64.zip' }
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dmg
+        working-directory: macos
+        run: ./build.sh --dmg
+      - uses: softprops/action-gh-release@v2
+        with: { files: 'macos/build/SubtitleTranslator-*.dmg' }
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Tests
+        working-directory: linux
+        run: python -m unittest discover -s tests -v
+      - name: Package
+        working-directory: linux
+        run: |
+          v='${{ github.ref_name }}'; v="${v#v}"
+          tar czf "../SubtitleTranslator-$v-linux.tar.gz" subtitle_translator requirements.txt README.md subtitle-translator.desktop
+          ./build-appimage.sh "$v" || echo "AppImage build failed; tar.gz only"
+          mv -f dist/*.AppImage .. 2>/dev/null || true
+      - uses: softprops/action-gh-release@v2
+        with: { files: |
+            SubtitleTranslator-*-linux.tar.gz
+            SubtitleTranslator-*-linux-x86_64.AppImage }

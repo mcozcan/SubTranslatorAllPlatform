@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SubTranslator
+Name[tr]=Altyazı Çevirmeni
+Comment=Live on-screen subtitle translation for series, movies, videos and games
+Comment[tr]=Dizi, film, video ve oyunlar için canlı ekran altyazı çevirisi
+Exec=subtitle-translator
+Icon=subtitle-translator
+Categories=AudioVideo;Video;Utility;
+Terminal=false
