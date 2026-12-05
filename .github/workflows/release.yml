@@ -1,6 +1,5 @@
 # Builds Windows and Linux when a tag like v2.0.0 is pushed (or when started by hand with a tag)
-# and attaches the files to that release. The macOS .dmg is built and signed on a Mac and uploaded
-# to the same release by hand (the same signature every time keeps the Screen Recording permission).
+# and attaches the files to that release (Windows zip, macOS dmg, Linux packages).
 name: Release
 on:
   push:
@@ -36,6 +35,19 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           files: GameSubtitleTranslator-*-win-x64.zip
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Build dmg
+        working-directory: macos
+        run: ./build.sh --dmg
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          files: macos/build/SubtitleTranslator-*.dmg
   linux:
     runs-on: ubuntu-22.04
     steps:
