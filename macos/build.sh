@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 NAME="SubTranslator"
 EXEC="SubtitleTranslator"
 BUNDLE_ID="com.mcozcan.subtitletranslator"
-VERSION="1.0.0"
+VERSION="2.0.0"
 BUILD_NUMBER="1"
 MIN_MACOS="14.0"
 
