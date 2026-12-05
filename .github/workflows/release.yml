@@ -22,15 +22,8 @@ jobs:
           Compress-Archive out/GameSubtitleTranslator/* "GameSubtitleTranslator-v$v-win-x64.zip"
       - uses: softprops/action-gh-release@v2
         with: { files: 'GameSubtitleTranslator-*-win-x64.zip' }
-  macos:
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build dmg
-        working-directory: macos
-        run: ./build.sh --dmg
-      - uses: softprops/action-gh-release@v2
-        with: { files: 'macos/build/SubtitleTranslator-*.dmg' }
+  # macOS: the .dmg is built and signed on a Mac and uploaded to the release by hand (the same
+  # signature every time keeps the Screen Recording permission across updates).
   linux:
     runs-on: ubuntu-22.04
     steps:
